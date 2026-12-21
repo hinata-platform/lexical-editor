@@ -1035,4 +1035,52 @@ void main() {
       expect(reads, ['first\n\nsecond', 'first\n\nsecond\n\nthird']);
     });
   });
+
+  // Upstream: facebook/lexical#9366
+  group('stale node references', () {
+    ({LexicalEditor editor, TextNode text}) removedTextNode() {
+      final editor = LexicalEditor();
+      late TextNode text;
+      editor
+        ..update(() {
+          text = $createTextNode('removed');
+          $getRoot().append($createParagraphNode()..append(text));
+        }, discrete: true)
+        ..update(() => text.getParentOrThrow().remove(), discrete: true);
+      return (editor: editor, text: text);
+    }
+
+    Matcher staleError(TextNode text) => throwsA(
+      isA<LexicalStateError>().having(
+        (e) => e.message,
+        'message',
+        allOf(
+          contains('key ${text.key}, type text'),
+          contains('isAttached'),
+          contains(r'$getNodeByKey(node.key)'),
+        ),
+      ),
+    );
+
+    test('the error explains how to guard a stale reference when reading', () {
+      final (:editor, :text) = removedTextNode();
+      editor.read(() => expect(text.getTextContent, staleError(text)));
+    });
+
+    test('the error explains how to guard a stale reference when writing', () {
+      final (:editor, :text) = removedTextNode();
+      editor.update(
+        () => expect(() => text.setTextContent('changed'), staleError(text)),
+        discrete: true,
+      );
+    });
+
+    test('the suggested guards do not throw for a stale reference', () {
+      final (:editor, :text) = removedTextNode();
+      editor.update(() {
+        expect(text.isAttached, isFalse);
+        expect($getNodeByKey(text.key), isNull);
+      }, discrete: true);
+    });
+  });
 }

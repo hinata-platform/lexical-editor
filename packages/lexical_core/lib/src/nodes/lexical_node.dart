@@ -94,8 +94,13 @@ abstract class LexicalNode {
     final latest = $getActiveEditorState().nodeMap[_key];
     if (latest == null) {
       throw LexicalStateError(
-        'Node $_key does not exist in the active editor state. Do not reuse '
-        'node references across editor.update() / editorState.read() calls.',
+        'Node does not exist in the active editor state (key $_key, type '
+        '$type). The reference was probably kept from another read or '
+        'update, for example in a closure, an event handler or widget state, '
+        'and the node has since been removed or is not part of this editor '
+        'state. Before using a node reference that may be stale, check '
+        r'node.isAttached or look the node up again with $getNodeByKey('
+        'node.key), inside the read or update where it is used.',
       );
     }
     if (latest is! T) {
