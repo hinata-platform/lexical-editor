@@ -1,3 +1,6 @@
+// Tests read node state and element style through the core's internal
+// fields, which have no public read-only accessor.
+// ignore_for_file: invalid_use_of_internal_member
 // Upstream: facebook/lexical#9713. Text can carry node state of its own —
 // comment ids, a suggestion's members, which collaboration stores on the
 // text. Turning text into a hashtag, or a hashtag back into text, must not
@@ -12,12 +15,16 @@ LexicalEditor _editor() {
   return editor;
 }
 
+String _note(LexicalNode node) {
+  final note = node.state?['note'];
+  return note == null ? '' : '[$note]';
+}
+
 /// The paragraph as `type:text[note]` entries.
 List<String> _runs(LexicalEditor editor) => editor.read(
   () => [
     for (final child in ($getRoot().getFirstChild()! as ElementNode).children)
-      '${child.type}:${child.getTextContent()}'
-          '${child.state?['note'] == null ? '' : '[${child.state!['note']}]'}',
+      '${child.type}:${child.getTextContent()}${_note(child)}',
   ],
 );
 

@@ -1,3 +1,6 @@
+// Tests read node state and element style through the core's internal
+// fields, which have no public read-only accessor.
+// ignore_for_file: invalid_use_of_internal_member
 // Lexical 0.54's MarkStateExtension keeps comment ids on the text itself, as
 // node state (`"$": {"markIds": [...]}`), instead of in a MarkNode. This port
 // does not implement the extension, but a document written with it must open

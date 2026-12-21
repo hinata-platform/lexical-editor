@@ -1,3 +1,6 @@
+// Tests read node state and element style through the core's internal
+// fields, which have no public read-only accessor.
+// ignore_for_file: invalid_use_of_internal_member
 // Text inside a code block can carry NodeState of its own: comment ids, a
 // suggestion's members — collaboration stores them on the text. Highlighting
 // a block again must not drop it, or a document opened here loses what a web

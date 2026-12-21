@@ -127,6 +127,9 @@ Unsubscribe registerHashtag(
 /// whatever a collaborator stored on the text — for every key [to] does not
 /// hold already, as upstream's text entities do.
 void _copyNodeState(LexicalNode from, LexicalNode to) {
+  // Read through the core's internal field: the public `nodeState` getter
+  // would allocate an empty container on a node that has none.
+  // ignore: invalid_use_of_internal_member
   final source = from.state;
   if (source == null || source.isEmpty) return;
   final target = to.getWritable<LexicalNode>().nodeState;

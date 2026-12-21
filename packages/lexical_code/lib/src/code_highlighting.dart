@@ -168,7 +168,7 @@ class _Run {
   }
 
   LexicalNode create() {
-    final LexicalNode node = switch (nodeType) {
+    final node = switch (nodeType) {
       'linebreak' => $createLineBreakNode(),
       'tab' => $createTabNode(),
       _ => $createCodeHighlightNode(text, type),
@@ -179,7 +179,12 @@ class _Run {
   }
 }
 
+// Reading a node's state without allocating one goes through the core's
+// internal `state` field: the public `nodeState` getter creates an empty
+// container on first access, which here would touch every child of every
+// code block on every keystroke.
 bool _hasNodeState(LexicalNode node) {
+  // ignore: invalid_use_of_internal_member
   final state = node.state;
   return state != null && !state.isEmpty;
 }
@@ -193,6 +198,7 @@ void _copyNodeState(
   LexicalNode to, {
   required bool overwrite,
 }) {
+  // ignore: invalid_use_of_internal_member
   final source = from.state;
   if (source == null || source.isEmpty) return;
   final target = to.getWritable<LexicalNode>().nodeState;

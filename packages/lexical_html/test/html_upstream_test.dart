@@ -220,11 +220,12 @@ void main() {
     const lines = 70000;
     const limits = HtmlImportLimits(maxNodes: 1000000);
 
-    test('a Google Docs paragraph of $lines lines imports as one paragraph', () {
+    test('a Google Docs paragraph of $lines lines is one paragraph', () {
       final text = [for (var i = 0; i < lines; i++) 'line $i'];
+      const span = '<span style="white-space:pre-wrap;">';
       final editor = _parse(
         '<b style="font-weight:normal;" id="docs-internal-guid-1"><p dir="ltr">'
-        '${text.map((line) => '<span style="white-space:pre-wrap;">$line</span>').join('<span style="white-space:pre-wrap;"><br /></span>')}'
+        '${text.map((line) => '$span$line</span>').join('$span<br /></span>')}'
         '</p></b>',
         limits: limits,
       );

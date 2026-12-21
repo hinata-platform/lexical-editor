@@ -1,3 +1,6 @@
+// Tests read node state and element style through the core's internal
+// fields, which have no public read-only accessor.
+// ignore_for_file: invalid_use_of_internal_member
 // Behaviour upstream Lexical fixed between 0.49 and 0.54, translated from its
 // own tests to this port's API.
 import 'package:lexical_core/lexical_core.dart';
