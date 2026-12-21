@@ -107,7 +107,7 @@ Unsubscribe registerTable(LexicalEditor editor) {
     ),
     editor.registerCommand<bool>(
       insertTableRowCommand,
-      (below) => _withGrid((grid, range) {
+      (below) => _withGrid(pad: true, (grid, range) {
         $insertTableRows(
           grid,
           atRow: below ? range.endRow : range.startRow,
@@ -119,7 +119,7 @@ Unsubscribe registerTable(LexicalEditor editor) {
     ),
     editor.registerCommand<bool>(
       insertTableColumnCommand,
-      (after) => _withGrid((grid, range) {
+      (after) => _withGrid(pad: true, (grid, range) {
         $insertTableColumns(
           grid,
           atColumn: after ? range.endColumn : range.startColumn,
@@ -132,6 +132,7 @@ Unsubscribe registerTable(LexicalEditor editor) {
     editor.registerCommand<void>(
       deleteTableRowCommand,
       (_) => _withGrid(
+        pad: true,
         (grid, range) => $deleteTableRows(grid, range.startRow, range.rowCount),
       ),
       CommandPriority.editor,
@@ -139,6 +140,7 @@ Unsubscribe registerTable(LexicalEditor editor) {
     editor.registerCommand<void>(
       deleteTableColumnCommand,
       (_) => _withGrid(
+        pad: true,
         (grid, range) =>
             $deleteTableColumns(grid, range.startColumn, range.columnCount),
       ),
@@ -154,7 +156,7 @@ Unsubscribe registerTable(LexicalEditor editor) {
     ),
     editor.registerCommand<void>(
       mergeTableCellsCommand,
-      (_) => _withGrid((grid, range) {
+      (_) => _withGrid(pad: true, (grid, range) {
         final merged = $mergeTableCells(grid, range);
         if (merged == null) return false;
         $selectTableCellStart(merged);
@@ -164,7 +166,7 @@ Unsubscribe registerTable(LexicalEditor editor) {
     ),
     editor.registerCommand<void>(
       unmergeTableCellCommand,
-      (_) => _withCell((grid, ref) {
+      (_) => _withCell(pad: true, (grid, ref) {
         if (ref.rowSpan == 1 && ref.colSpan == 1) return false;
         $unmergeTableCell(grid, ref.cell);
         return true;
@@ -201,6 +203,11 @@ Unsubscribe registerTable(LexicalEditor editor) {
         return true;
       }),
       CommandPriority.editor,
+    ),
+    editor.registerCommand<ElementFormat>(
+      formatElementCommand,
+      _formatSelectedCells,
+      CommandPriority.beforeEditor,
     ),
     editor.registerCommand<bool>(
       moveTableCellCommand,
@@ -294,8 +301,43 @@ bool _clearSelectedCells() {
   return true;
 }
 
+/// Aligns the cells a table selection covers, or the table when it covers all
+/// of it.
+///
+/// The rectangle is the one the selection resolves to, already grown over
+/// merged cells and normalized, so it is the same whichever corner the
+/// selection was made from. Each covered cell and each block in it takes the
+/// alignment; a selection of every cell aligns the table instead.
+bool _formatSelectedCells(ElementFormat format) {
+  final selection = $tableSelectionOf();
+  if (selection == null) return false;
+  final grid = selection.grid;
+  final range = selection.range;
+  if (range.startRow == 0 &&
+      range.startColumn == 0 &&
+      range.endRow == grid.rowCount - 1 &&
+      range.endColumn == grid.columnCount - 1) {
+    selection.table.setFormat(format);
+    return true;
+  }
+  for (final cell in selection.cells) {
+    cell.setFormat(format);
+    for (final child in cell.children) {
+      if (child is ElementNode && !child.isInline) child.setFormat(format);
+    }
+  }
+  return true;
+}
+
 /// Runs [action] over the rectangle the selection covers.
-bool _withGrid(bool Function(TableGrid grid, TableCellRange range) action) {
+///
+/// With [pad], a ragged table is made rectangular first (see
+/// [$padTableRows]); the structural commands assume a rectangle.
+bool _withGrid(
+  bool Function(TableGrid grid, TableCellRange range) action, {
+  bool pad = false,
+}) {
+  if (pad) _padSelectedTable();
   final table = $tableSelectionOf();
   if (table != null) return action(table.grid, table.range);
   final located = _locate();
@@ -308,11 +350,29 @@ bool _withGrid(bool Function(TableGrid grid, TableCellRange range) action) {
 }
 
 /// Runs [action] over the single cell the caret is in.
-bool _withCell(bool Function(TableGrid grid, TableCellRef ref) action) {
+bool _withCell(
+  bool Function(TableGrid grid, TableCellRef ref) action, {
+  bool pad = false,
+}) {
+  if (pad) _padSelectedTable();
   final located = _locate();
   if (located == null) return false;
   final (grid, ref) = located;
   return action(grid, ref);
+}
+
+/// Pads the table the selection is in, if any. See [$padTableRows].
+void _padSelectedTable() {
+  final selection = $getSelection();
+  LexicalNode? node;
+  if (selection is RangeSelection) {
+    node = selection.focus.getNode();
+  } else if (selection is NodeSelection) {
+    final keys = selection.keys;
+    node = keys.isEmpty ? null : $getNodeByKey(keys.first);
+  }
+  final table = $getTableForNode(node);
+  if (table != null) $padTableRows(table);
 }
 
 (TableGrid, TableCellRef)? _locate() {

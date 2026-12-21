@@ -160,8 +160,10 @@ bool $deleteTableRows(TableGrid grid, int startRow, [int count = 1]) {
     }
   }
 
-  final target = grid.rows[end + 1];
   if (survivors.isNotEmpty) {
+    // A survivor reaches past the band, so a row after it exists. Read only
+    // then: deleting the last row has no row after it at all.
+    final target = grid.rows[end + 1];
     // Rebuilt in one splice rather than inserted one at a time: every
     // position in the snapshot shifts the moment a cell moves.
     final ordered = <TableCellRef>[...grid.cellsInRow(end + 1), ...survivors]
@@ -206,6 +208,42 @@ bool $deleteTableColumns(TableGrid grid, int startColumn, [int count = 1]) {
   }
   $rescueTableSelection(grid.table);
   return true;
+}
+
+/// Appends empty cells to every row of [table] that covers fewer grid columns,
+/// spans included, than the widest row, so the table is rectangular again.
+///
+/// Returns whether any cell was added. The structural commands call this
+/// before they resolve the grid: they assume a rectangle, and a table can be
+/// ragged when it arrives that way — from JSON, or from concurrent edits of
+/// two collaborators merged without a transform running in between. Padding
+/// cells go at the end of a row, so they are never in a header column, but
+/// they are in a header row whenever the row they extend is one.
+///
+/// Must be called inside an update.
+bool $padTableRows(TableNode table) {
+  final grid = $computeTableGrid(table);
+  var changed = false;
+  for (var row = 0; row < grid.rowCount; row++) {
+    var covered = 0;
+    for (var column = 0; column < grid.columnCount; column++) {
+      if (grid.at(row, column) != null) covered++;
+    }
+    if (covered >= grid.columnCount) continue;
+    final rowNode = grid.rows[row];
+    final last = rowNode.getLastChild();
+    final headerState = last is TableCellNode
+        ? last.headerState & TableCellHeaderState.row
+        : TableCellHeaderState.none;
+    for (var i = covered; i < grid.columnCount; i++) {
+      rowNode.append(
+        $createTableCellNode(headerState: headerState)
+          ..append($createParagraphNode()),
+      );
+    }
+    changed = true;
+  }
+  return changed;
 }
 
 /// Puts the caret back in [table] when the cell it was in has been removed.
@@ -303,6 +341,10 @@ TableCellNode? $mergeTableCells(TableGrid grid, TableCellRange range) {
     if (ref.cell.key == anchor.key) continue;
     for (final child in ref.cell.children.toList()) {
       if (child is ElementNode && child.getTextContent().isEmpty) continue;
+      // The loop skips the target, so its own empty paragraph is dropped
+      // before real content lands underneath it, rather than leaving a blank
+      // first line in the merged cell.
+      if (_holdsOnlyAnEmptyParagraph(anchor)) anchor.clear();
       anchor.append(child);
     }
     ref.cell.remove(preserveEmptyParent: true);
@@ -313,6 +355,12 @@ TableCellNode? $mergeTableCells(TableGrid grid, TableCellRange range) {
     ..setColSpan(expanded.columnCount);
   if (anchor.isEmpty) anchor.append($createParagraphNode());
   return anchor;
+}
+
+bool _holdsOnlyAnEmptyParagraph(TableCellNode cell) {
+  if (cell.childrenSize != 1) return false;
+  final first = cell.getFirstChild();
+  return first is ParagraphNode && first.isEmpty;
 }
 
 /// Splits [cell] back into one cell per slot it covered.
@@ -340,10 +388,7 @@ void $unmergeTableCell(TableGrid grid, TableCellNode cell) {
       if (column == ref.column) {
         headerState |= cell.headerState & TableCellHeaderState.column;
       }
-      fresh.add(
-        $createTableCellNode(headerState: headerState)
-          ..append($createParagraphNode()),
-      );
+      fresh.add(_splitCellOf(cell, headerState));
     }
     if (fresh.isEmpty) continue;
 
@@ -358,6 +403,24 @@ void $unmergeTableCell(TableGrid grid, TableCellNode cell) {
       }
     }
   }
+}
+
+/// A cell split off [cell] when it is unmerged.
+///
+/// The split cells cover the region the merged cell covered, so they keep its
+/// presentation: background, vertical alignment, and the format, direction,
+/// indent and node state it carries as an element. Only what describes a
+/// position rather than the cell is reset: the spans, the header role (worked
+/// out by the caller) and the width, which measured a cell several columns
+/// wide.
+TableCellNode _splitCellOf(TableCellNode cell, int headerState) {
+  final latest = cell.getLatest<TableCellNode>();
+  return (latest.clone()..afterCloneFrom(latest))
+      .setColSpan(1)
+      .setRowSpan(1)
+      .setHeaderState(headerState)
+      .setWidth(null)
+    ..append($createParagraphNode());
 }
 
 /// Turns the header role of every cell anchored in [row] on or off.
@@ -409,9 +472,20 @@ void $setTableCellBackground(Iterable<TableCellNode> cells, String? color) {
 /// Must be called inside an update.
 void $clearTableCells(TableGrid grid, TableCellRange range) {
   for (final ref in grid.refsIn(range)) {
+    // Clearing a cell empties its content; it does not reset how that content
+    // is laid out. The cell's paragraph is copied, childless, when it has one,
+    // so its format, direction and indent stay.
+    final first = ref.cell.getFirstChild();
+    final ElementNode paragraph;
+    if (first is ParagraphNode) {
+      final latest = first.getLatest<ParagraphNode>();
+      paragraph = latest.clone()..afterCloneFrom(latest);
+    } else {
+      paragraph = $createParagraphNode();
+    }
     ref.cell
       ..clear()
-      ..append($createParagraphNode());
+      ..append(paragraph);
   }
 }
 

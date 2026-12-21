@@ -72,6 +72,7 @@ export 'src/table_ops.dart'
         $insertTableColumns,
         $insertTableRows,
         $mergeTableCells,
+        $padTableRows,
         $nextTableCell,
         $rescueTableSelection,
         $setTableCellBackground,
