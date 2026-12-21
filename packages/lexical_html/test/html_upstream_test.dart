@@ -285,6 +285,53 @@ void main() {
     ]);
   });
 
+  // Upstream: facebook/lexical#9052 (issue #8915)
+  group('the capitalization formats survive HTML', () {
+    for (final format in const [
+      TextFormat.lowercase,
+      TextFormat.uppercase,
+      TextFormat.capitalize,
+    ]) {
+      LexicalEditor seeded() {
+        final editor = _editor();
+        editor.update(() {
+          $getRoot()
+            ..clear()
+            ..append(
+              $createParagraphNode()
+                ..append($createTextNode('Hello')..setFormat(format.bit)),
+            );
+        }, discrete: true);
+        return editor;
+      }
+
+      test('the export writes text-transform for ${format.name}', () {
+        expect(_export(seeded()), contains('text-transform: ${format.name}'));
+      });
+
+      test('the import restores ${format.name}', () {
+        expect(_texts(_parse(_export(seeded())), format), [('Hello', true)]);
+      });
+    }
+
+    test('text-transform: none clears an inherited capitalization format', () {
+      final editor = _parse(
+        '<p><span style="text-transform: uppercase">'
+        '<span style="text-transform: none">Hello</span></span></p>',
+      );
+      expect(_texts(editor, TextFormat.uppercase), [('Hello', false)]);
+    });
+
+    test('an unrelated text-transform: none does not clear other formats', () {
+      final editor = _parse(
+        '<p><span style="font-weight: bold; text-transform: none;">'
+        'Hello</span></p>',
+      );
+      expect(_texts(editor, TextFormat.bold), [('Hello', true)]);
+      expect(_texts(editor, TextFormat.uppercase), [('Hello', false)]);
+    });
+  });
+
   // Upstream: facebook/lexical#9056
   group('a code block keeps its own attributes through HTML', () {
     test('data-language and data-theme are read, as Lexical writes them', () {

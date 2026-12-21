@@ -100,8 +100,8 @@ final class _Inherited {
   /// Inherited `text-align` / `align`, applied to blocks that set none.
   final ElementFormat align;
 
-  _Inherited withFormat(int bit) =>
-      _Inherited(format: format | bit, text: text, align: align);
+  _Inherited withFormat(int bit, {int clear = 0}) =>
+      _Inherited(format: (format & ~clear) | bit, text: text, align: align);
 
   _Inherited withText(Map<String, String> more) => more.isEmpty
       ? this
@@ -291,10 +291,12 @@ final class HtmlImport {
         // Google Docs wraps a whole paste in `<b style="font-weight:normal">`,
         // which is not bold.
         final normal = declarations['font-weight'] == 'normal';
+        final (set, clear) = _formatFromStyle(declarations);
         return _children(
           element,
           inherited.withFormat(
-            _formatFromStyle(declarations) | (normal ? 0 : TextFormat.bold.bit),
+            set | (normal ? 0 : TextFormat.bold.bit),
+            clear: clear,
           ),
           depth: depth,
         );
@@ -308,9 +310,10 @@ final class HtmlImport {
         // Google Docs and Word for the web format text with a styled span —
         // often a span around another span that holds the text. The formats
         // add up, as they do across tags.
+        final (set, clear) = _formatFromStyle(declarations);
         return _children(
           element,
-          inherited.withFormat(_formatFromStyle(declarations)),
+          inherited.withFormat(set, clear: clear),
           depth: depth,
         );
       case 'i' || 'em':
@@ -599,10 +602,29 @@ final class HtmlImport {
     return result;
   }
 
-  /// The format bits [declarations] give text: what Google Docs and Word
-  /// write as a style instead of a tag.
-  static int _formatFromStyle(Map<String, String> declarations) {
+  /// The format bits [declarations] set on text, and the inherited ones they
+  /// clear: what Google Docs and Word write as a style instead of a tag.
+  ///
+  /// Formats only add up, as upstream's: an inner `font-weight: normal` does
+  /// not undo an outer bold. The capitalization formats are the exception —
+  /// they are one `text-transform`, so setting one clears the other two, and
+  /// `none` clears all three.
+  static (int, int) _formatFromStyle(Map<String, String> declarations) {
     var format = 0;
+    var clear = 0;
+    const capitalization = {
+      'lowercase': TextFormat.lowercase,
+      'uppercase': TextFormat.uppercase,
+      'capitalize': TextFormat.capitalize,
+    };
+    final transform = declarations['text-transform'];
+    if (transform == 'none' || capitalization.containsKey(transform)) {
+      for (final value in capitalization.values) {
+        clear |= value.bit;
+      }
+      final set = capitalization[transform];
+      if (set != null) format |= set.bit;
+    }
     final weight = declarations['font-weight'];
     if (weight == '700' || weight == 'bold') format |= TextFormat.bold.bit;
     if (declarations['font-style'] == 'italic') format |= TextFormat.italic.bit;
@@ -617,7 +639,7 @@ final class HtmlImport {
       case 'super':
         format |= TextFormat.superscript.bit;
     }
-    return format;
+    return (format, clear);
   }
 
   /// Whether the `<br>` [element] is the last child of a block element,

@@ -150,7 +150,21 @@ final class HtmlExport {
 
   String _renderText(TextNode node) {
     var html = escapeHtml(node.getTextContent());
-    final style = node.getStyle();
+    var style = node.getStyle();
+    // The capitalization formats are presentational, as text-transform is,
+    // and Lexical writes them that way.
+    for (final format in const [
+      TextFormat.lowercase,
+      TextFormat.uppercase,
+      TextFormat.capitalize,
+    ]) {
+      // A style that names a transform of its own already says it.
+      if (node.hasFormat(format) && !style.contains('text-transform')) {
+        final transform = 'text-transform: ${format.name}';
+        style = style.isEmpty ? transform : '$transform; $style';
+        break;
+      }
+    }
     if (style.isNotEmpty) {
       html = '<span style="${escapeHtml(style)}">$html</span>';
     }
