@@ -11,6 +11,8 @@
 //
 // The mentions themselves are smart links: they render as chips, hovering one
 // shows a preview card, and tapping one navigates.
+// material_ui and cupertino_ui need Flutter 3.47; this set supports 3.27.
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:lexical_core/lexical_core.dart';
 import 'package:lexical_flutter/lexical_flutter.dart';

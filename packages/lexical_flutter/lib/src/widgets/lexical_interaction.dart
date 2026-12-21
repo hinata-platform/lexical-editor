@@ -6,6 +6,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
 import 'package:lexical_core/lexical_core.dart';
 
+import '../render/render_lexical_block.dart';
 import 'block_registry.dart';
 
 /// A node under the pointer, with everything needed to act on it.
@@ -147,6 +148,26 @@ final class LexicalInteraction {
   );
 }
 
+/// The flat offset of the character under [local], in [render].
+///
+/// A caret position lies *between* characters, so a point in the right half
+/// of one resolves to the position after it. Reading the node from that
+/// position names whatever follows: a tap on the right half of a mention
+/// drawn as a widget — one placeholder character — reported the text behind
+/// it, and so nothing. The character whose box holds the point is what the
+/// pointer is on. The caret position stays the answer for a point beside
+/// every glyph, such as the margin past the end of a line.
+int _characterUnder(RenderLexicalBlock render, Offset local, int caret) {
+  for (final candidate in [caret, caret - 1]) {
+    if (candidate < 0) continue;
+    final boxes = render.getBoxesForSelection(
+      TextSelection(baseOffset: candidate, extentOffset: candidate + 1),
+    );
+    if (boxes.any((box) => box.toRect().contains(local))) return candidate;
+  }
+  return caret;
+}
+
 /// The interactive node under [globalPosition], or `null`.
 ///
 /// Resolution runs from the glyph outwards: the flat offset under the pointer
@@ -169,7 +190,9 @@ LexicalNodeHit? hitTestNodes({
   }
   final local = block.render.globalToLocal(globalPosition);
   final position = block.render.getPositionForOffset(local);
-  final segment = block.offsets.segmentAt(position.offset);
+  final segment = block.offsets.segmentAt(
+    _characterUnder(block.render, local, position.offset),
+  );
   if (segment == null) return null;
 
   final resolved = editor.read<({NodeKey key, String type, Set<NodeKey> own})?>(

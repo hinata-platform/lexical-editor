@@ -4,6 +4,8 @@
 // editor should look like a product someone would ship, and a product looks
 // coherent when every surface, border and hover state comes from the same
 // short list rather than from whatever each widget felt like.
+// material_ui and cupertino_ui need Flutter 3.47; this set supports 3.27.
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 
 /// The demo's palette.

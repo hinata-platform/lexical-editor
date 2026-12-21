@@ -7,6 +7,8 @@
 // Figma — so this dialog asks matchEmbedUrl what it is looking at and says so
 // before anything is inserted. A Vimeo link is not a failure of this package;
 // it is a link, and the honest thing is to tell the user that.
+// material_ui and cupertino_ui need Flutter 3.47; this set supports 3.27.
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:lexical_editor_flutter/lexical_editor_flutter.dart';
 

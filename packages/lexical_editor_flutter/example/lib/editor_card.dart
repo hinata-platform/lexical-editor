@@ -4,6 +4,8 @@
 // and nothing else on purpose — the border, the empty-state text and the
 // status line are things every design system disagrees about, so they live
 // here, in about a hundred lines, as a worked example of doing it yourself.
+// material_ui and cupertino_ui need Flutter 3.47; this set supports 3.27.
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:lexical_editor_flutter/lexical_editor_flutter.dart';
 

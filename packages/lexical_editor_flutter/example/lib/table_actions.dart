@@ -5,6 +5,8 @@
 // cell's position is not its index in its row — a rowSpan above it pushes it
 // right — so "the column left of this one" is a question only the resolved
 // grid can answer, and the package answers it. This file just asks.
+// material_ui and cupertino_ui need Flutter 3.47; this set supports 3.27.
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:lexical_editor_flutter/lexical_editor_flutter.dart';
 

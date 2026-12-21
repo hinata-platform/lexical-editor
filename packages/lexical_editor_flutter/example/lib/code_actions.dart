@@ -4,6 +4,8 @@
 // document. Setting the language is the *only* thing this file does — the
 // runs re-colour themselves on the next commit, which is why there is no
 // "re-highlight" button here and no highlighter to hold on to.
+// material_ui and cupertino_ui need Flutter 3.47; this set supports 3.27.
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:lexical_editor_flutter/lexical_editor_flutter.dart';
 

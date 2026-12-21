@@ -3,6 +3,8 @@
 // It exists because the example is also the published demo, and the first
 // thing a visitor sees should say what they are looking at. Everything below
 // it is the editor.
+// material_ui and cupertino_ui need Flutter 3.47; this set supports 3.27.
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 
 /// The dark app bar with the project's mark, name and compatibility.
