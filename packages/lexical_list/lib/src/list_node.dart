@@ -27,12 +27,21 @@ enum ListType {
   /// recomputed on export instead of being copied through.
   final String tag;
 
-  /// Parses a wire-format list type, defaulting to [bullet].
+  /// Parses a wire-format list type, defaulting to [number].
+  ///
+  /// The default is upstream's schema default, the first member of its
+  /// `listType` enum. It matters for the compact form Lexical >= 0.51 writes,
+  /// which leaves `listType` out exactly when it is `number`. The legacy
+  /// tag-form values some older documents carry, `ul` and `ol`, are read as
+  /// the aliases upstream reads them as.
   static ListType fromWire(Object? value) {
     for (final type in ListType.values) {
       if (type.wire == value) return type;
     }
-    return ListType.bullet;
+    return switch (value) {
+      'ul' => ListType.bullet,
+      _ => ListType.number,
+    };
   }
 }
 
@@ -96,28 +105,62 @@ class ListNode extends ElementNode {
 
 /// Renumbers [list]'s direct item children from its start value.
 ///
-/// `listitem.value` is derived — `start + index` — not authored. It is
-/// maintained by a transform rather than recomputed on export, because
-/// import must stay verbatim: a document whose values disagree with its
-/// positions is upstream's problem to have created, and silently rewriting
-/// it on load would break the fixed-point round-trip.
+/// `listitem.value` is derived, not authored. It is maintained by a transform
+/// rather than recomputed on export, because import must stay verbatim: a
+/// document whose values disagree with its positions is upstream's problem to
+/// have created, and silently rewriting it on load would break the fixed-point
+/// round-trip.
+///
+/// Outside a check list an item has no `checked`, which is cleared here, as
+/// upstream's `updateChildrenListItemValue` does, so that it does not come
+/// back the moment the list becomes a check list again.
 void renumberItems(ListNode list) {
-  final start = list.start;
-  var index = 0;
+  final isCheckList = list.listType == ListType.check;
+  var value = list.start;
   for (final child in list.children) {
     if (child is ListItemNode) {
-      final expected = start + index;
-      if (child.value != expected) child.setValue(expected);
-      index++;
+      if (child.value != value) child.setValue(value);
+      if (!isCheckList && child.checked != null) child.setChecked(null);
+      // An item that only holds a nested list shows no number of its own,
+      // so it does not use one up — as upstream counts.
+      if (child.getFirstChild() is! ListNode) value++;
     }
   }
 }
 
-/// Registers the transform that keeps item numbering in step with positions.
-Unsubscribe registerListNumbering(LexicalEditor editor) =>
+/// Registers the transforms that keep list items in step with their list.
+///
+/// The list's own transform renumbers its items; the item's clears a
+/// `checked` it holds outside a check list, for an edit that changes the item
+/// but not its list.
+Unsubscribe registerListNumbering(LexicalEditor editor) {
+  final unsubscribes = [
     editor.registerNodeTransform('list', (node) {
       if (node is ListNode) renumberItems(node);
-    });
+    }),
+    editor.registerNodeTransform('listitem', (node) {
+      // `checked` first: it is the cheap test, and null for almost every
+      // item a renumbering touches.
+      if (node is! ListItemNode || node.checked == null) return;
+      final list = node.getParent();
+      if (list is ListNode && list.listType != ListType.check) {
+        node.setChecked(null);
+      }
+    }),
+  ];
+  return () {
+    for (final unsubscribe in unsubscribes) {
+      unsubscribe();
+    }
+  };
+}
+
+/// A copy of [list] — type, start, format, indent, direction and node state —
+/// with no children, for the list that stands in for it below a split.
+ListNode $copyListNode(ListNode list) {
+  final latest = list.getLatest<ListNode>();
+  return latest.clone()..afterCloneFrom(latest);
+}
 
 /// Creates a list, applying any registered node replacement.
 ListNode $createListNode([

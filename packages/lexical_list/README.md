@@ -37,7 +37,7 @@ positions is preserved rather than silently rewritten.
 Nesting is a list *inside an item*, not a list inside a list;
 `ListItemNode.isNestedListHolder` identifies those wrapper items.
 
-Wire-compatible with `@lexical/list` 0.48.x.
+Wire-compatible with `@lexical/list` 0.48 to 0.54.
 
 ## Licence
 

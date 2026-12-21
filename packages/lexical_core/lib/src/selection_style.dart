@@ -131,11 +131,16 @@ void $patchStyleText(BaseSelection? selection, StylePatch patch) {
   if (selection == null) return;
   errorOnReadOnly();
 
+  // Shared with the collapsed branch: a derived patch reads the value its own
+  // previous application wrote, so patching the same empty block twice would
+  // apply it twice.
+  final patched = <NodeKey>{};
   if (selection is RangeSelection && selection.isCollapsed) {
     selection.patchStyle(patch);
     final anchorNode = selection.anchor.getNode();
     if (anchorNode is ElementNode && anchorNode.isEmpty) {
       anchorNode.patchStyle(patch);
+      patched.add(anchorNode.key);
     }
   }
 
@@ -145,7 +150,6 @@ void $patchStyleText(BaseSelection? selection, StylePatch patch) {
   );
 
   // Read after the splitting above, so the nodes are the ones that now exist.
-  final patched = <NodeKey>{};
   for (final node in selection.getNodes()) {
     if (node is! ElementNode || !node.canBeEmpty || !node.isEmpty) continue;
     if (!patched.add(node.key)) continue;
@@ -312,4 +316,64 @@ String $getSelectionStyleValueForProperty(
   }
 
   return styleValue ?? defaultValue;
+}
+
+/// Gives [selection] the format and style of the content it now sits on.
+///
+/// Call this after the user moves the selection — a tap, a drag, an arrow
+/// key, a selection change from the input method — so the next character
+/// typed matches the text around it. Lexical does this in its
+/// `selectionchange` handler (`onSelectionChange` in `LexicalEvents.ts`);
+/// the port has no such event, so the widgets that move the selection call
+/// this instead. Do not call it after the editor itself places the caret:
+/// a pending format set with a collapsed caret, by
+/// [RangeSelectionEditing.formatText] for one, would be lost.
+///
+/// - A caret in text takes that text's format and style.
+/// - A caret in an empty block takes the block's text format and style.
+/// - A caret on a block with content keeps its format and drops its style.
+/// - A range takes the format every text run it covers shares, leaving out
+///   empty runs and runs it only touches at their edge. Its style is kept.
+void $updateSelectionFormatFromContent(RangeSelection selection) {
+  void apply(int format, String style) {
+    if (selection.format == format && selection.style == style) return;
+    selection
+      ..format = format
+      ..style = style
+      ..dirty = true;
+  }
+
+  if (selection.isCollapsed) {
+    final node = selection.anchor.getNode();
+    if (node is TextNode) {
+      apply(node.getFormat(), node.getStyle());
+    } else if (node is ElementNode) {
+      if (node.isEmpty) {
+        apply(node.getTextFormat(), node.getTextStyle());
+      } else {
+        apply(selection.format, '');
+      }
+    }
+    return;
+  }
+
+  final (start, end) = selection.orderedPoints;
+  final nodes = selection.getNodes();
+  var combined = -1;
+  var hasText = false;
+  for (var i = 0; i < nodes.length; i++) {
+    final node = nodes[i];
+    if (node is! TextNode) continue;
+    final size = node.getTextContentSize();
+    if (size == 0) continue;
+    final touchesStartEdge =
+        i == 0 && node.key == start.key && start.offset == size;
+    final touchesEndEdge =
+        i == nodes.length - 1 && node.key == end.key && end.offset == 0;
+    if (touchesStartEdge || touchesEndEdge) continue;
+    hasText = true;
+    combined &= node.getFormat();
+    if (combined == 0) break;
+  }
+  apply(hasText ? combined : 0, selection.style);
 }

@@ -36,7 +36,7 @@ differs on the wire. That alone makes it non-mergeable with the text around it,
 which is exactly what a tag needs: it stays one addressable run instead of
 dissolving into the sentence on the next normalization pass.
 
-Wire-compatible with `@lexical/hashtag` 0.48.x.
+Wire-compatible with `@lexical/hashtag` 0.48 to 0.54.
 
 ## Hover and tap
 

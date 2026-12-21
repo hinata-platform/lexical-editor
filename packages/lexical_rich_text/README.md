@@ -24,7 +24,7 @@ editor.update(() {
 numeric level for styling. `QuoteNode` has no fields of its own — only the
 element base shape.
 
-Wire-compatible with `@lexical/rich-text` 0.48.x.
+Wire-compatible with `@lexical/rich-text` 0.48 to 0.54.
 
 ## Licence
 

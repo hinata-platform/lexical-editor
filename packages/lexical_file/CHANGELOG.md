@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.12.0
+
+Files are written with `"version": "0.54.0"`, the Lexical version the
+format is checked against.
+
 ## 1.7.4
 
 No library changes. The packages version in lockstep — they are one library

@@ -5,6 +5,7 @@ import 'dart:collection';
 
 import 'package:meta/meta.dart';
 
+import 'editor.dart';
 import 'errors.dart';
 import 'keys.dart';
 import 'nodes/element_node.dart';
@@ -108,15 +109,26 @@ final class EditorState {
   }
 
   /// Runs [fn] with this state active and read-only.
-  T read<T>(T Function() fn) => readEditorState(this, fn);
+  ///
+  /// A state does not know its editor. Node methods that need one — through
+  /// `$getActiveEditor()` — get [editor], or when it is omitted the editor of
+  /// the read or update this is called in, if any. Pass it when reading a
+  /// state outside one, such as the states an update listener receives.
+  T read<T>(T Function() fn, {LexicalEditor? editor}) =>
+      readEditorState(this, fn, editor: editor);
 
   /// Serializes the document to its wire-format JSON object.
   ///
   /// The result has exactly one top-level key, `root`. Selection is not part
   /// of the wire format; a document that carries one is not a document
   /// Lexical web can consume.
-  Map<String, Object?> toJson() =>
-      read(() => <String, Object?>{'root': $exportNodeToJson(root, 0)});
+  ///
+  /// Nodes are exported with [editor] active, or when it is omitted the
+  /// editor of the read or update this is called in, if any — see [read].
+  Map<String, Object?> toJson({LexicalEditor? editor}) => read(
+    () => <String, Object?>{'root': $exportNodeToJson(root, 0)},
+    editor: editor,
+  );
 
   @override
   String toString() =>

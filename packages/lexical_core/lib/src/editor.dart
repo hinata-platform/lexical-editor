@@ -144,9 +144,9 @@ final class LexicalEditor {
   EditorState? _pendingEditorState;
   bool _updating = false;
   bool _commitScheduled = false;
+  bool _notifyingListeners = false;
   bool _editable;
   int _dispatchDepth = 0;
-  String _lastTextContent = '';
   EditorState? _replacementDuringUpdate;
 
   /// How deep command dispatch may recurse before it is called a bug.
@@ -165,7 +165,7 @@ final class LexicalEditor {
 
   /// Keys already cloned into the pending state during this update.
   @internal
-  Set<NodeKey> cloneNotNeeded = <NodeKey>{};
+  Map<NodeKey, LexicalNode> cloneNotNeeded = <NodeKey, LexicalNode>{};
 
   /// How much changed in the current update.
   @internal
@@ -182,9 +182,14 @@ final class LexicalEditor {
   /// commit for DOM-batching reasons that do not apply here, and the deferral
   /// is its most frequently reported surprise. Inside an update the pending
   /// state is returned, since committing mid-update would be incoherent.
+  ///
+  /// While listeners are being told about a commit, an update one of them
+  /// started is not flushed here: it commits once they have all run, so each
+  /// listener sees the commits in order. The state being committed is
+  /// returned instead.
   EditorState get editorState {
     if (_updating) return _pendingEditorState ?? _editorState;
-    commitPendingUpdates();
+    _commitUnlessNotifying();
     return _editorState;
   }
 
@@ -331,7 +336,10 @@ final class LexicalEditor {
   /// Reads the committed document.
   ///
   /// Any pending update is committed first, so a read never observes a
-  /// half-applied edit.
+  /// half-applied edit — except while listeners are being told about a
+  /// commit: an update one of them started then commits after they have all
+  /// run, so that every listener sees the commits in order, and the read
+  /// sees the state being committed.
   T read<T>(T Function() fn) {
     if (_updating) {
       final pending = _pendingEditorState;
@@ -339,8 +347,25 @@ final class LexicalEditor {
         return readEditorState(pending, fn, editor: this);
       }
     }
-    commitPendingUpdates();
+    _commitUnlessNotifying();
     return readEditorState(_editorState, fn, editor: this);
+  }
+
+  void _commitUnlessNotifying() {
+    if (!_notifyingListeners) commitPendingUpdates();
+  }
+
+  /// Runs [notify] with reads deferring pending updates; see [read].
+  void _dispatchCommitListeners(void Function() notify) {
+    // Saved and restored: a listener may force a nested commit (a discrete
+    // update), whose listeners run inside this one's.
+    final previous = _notifyingListeners;
+    _notifyingListeners = true;
+    try {
+      notify();
+    } finally {
+      _notifyingListeners = previous;
+    }
   }
 
   void _scheduleCommit() {
@@ -496,8 +521,25 @@ final class LexicalEditor {
       return;
     }
     final map = pending.nodeMap;
-    if (map.containsKey(selection.anchor.key) &&
-        map.containsKey(selection.focus.key)) {
+    final anchorNode = map[selection.anchor.key];
+    final focusNode = map[selection.focus.key];
+    if (anchorNode != null && focusNode != null) {
+      // A text node shrunk by code that did not move the selection (a
+      // setTextContent, a spliceText) leaves a point past its end. Committed,
+      // it is an offset the node does not have, and the next edit at the
+      // caret works from it.
+      for (final (point, node) in [
+        (selection.anchor, anchorNode),
+        (selection.focus, focusNode),
+      ]) {
+        if (point.type != PointType.text || node is! TextNode) continue;
+        final size = node.textInternal.length;
+        if (point.offset > size) {
+          point.set(point.key, size, PointType.text);
+        } else if (point.offset < 0) {
+          point.set(point.key, 0, PointType.text);
+        }
+      }
       return;
     }
     throw const LexicalStateError(
@@ -525,37 +567,45 @@ final class LexicalEditor {
     final elements = dirtyElements;
     _resetDirtyState();
 
-    if (listeners.hasMutationListeners) {
-      listeners.notifyMutations(
-        computeMutations(previous, pending, leaves, elements),
-      );
-    }
-    listeners.notifyUpdate(
-      EditorUpdate(
-        editorState: pending,
-        previousEditorState: previous,
-        tags: Set.unmodifiable(tags),
-        dirtyLeaves: Set.unmodifiable(leaves),
-        dirtyElements: Map.unmodifiable(elements),
-      ),
-    );
-    if (listeners.hasTextContentListeners) {
-      final text = readEditorState(
-        pending,
-        () => $getRoot().getTextContent(),
-        editor: this,
-      );
-      if (text != _lastTextContent) {
-        _lastTextContent = text;
-        listeners.notifyTextContent(text);
+    _dispatchCommitListeners(() {
+      if (listeners.hasMutationListeners) {
+        listeners.notifyMutations(
+          computeMutations(previous, pending, leaves, elements),
+        );
       }
-    }
+      listeners.notifyUpdate(
+        EditorUpdate(
+          editorState: pending,
+          previousEditorState: previous,
+          tags: Set.unmodifiable(tags),
+          dirtyLeaves: Set.unmodifiable(leaves),
+          dirtyElements: Map.unmodifiable(elements),
+        ),
+      );
+      _notifyTextContent(previous, pending);
+    });
+  }
+
+  /// Tells text content listeners about the text [next] holds, when it
+  /// differs from what [previous] held.
+  ///
+  /// Both texts are computed from the states rather than from a remembered
+  /// value: a listener registered after the last notification would
+  /// otherwise be told about a change that left the text as it was. Nothing
+  /// is computed while nothing listens — on a large document each walk costs
+  /// time proportional to the whole text.
+  void _notifyTextContent(EditorState previous, EditorState next) {
+    if (!listeners.hasTextContentListeners) return;
+    String textOf(EditorState state) =>
+        readEditorState(state, () => $getRoot().getTextContent(), editor: this);
+    final text = textOf(next);
+    if (text != textOf(previous)) listeners.notifyTextContent(text);
   }
 
   void _resetDirtyState() {
     dirtyLeaves = <NodeKey>{};
     dirtyElements = <NodeKey, bool>{};
-    cloneNotNeeded = <NodeKey>{};
+    cloneNotNeeded = <NodeKey, LexicalNode>{};
     dirtyType = DirtyType.none;
     updateTags = <String>{};
   }
@@ -587,27 +637,19 @@ final class LexicalEditor {
     _resetDirtyState();
     if (identical(previous, state)) return;
 
-    listeners.notifyUpdate(
-      EditorUpdate(
-        editorState: state,
-        previousEditorState: previous,
-        tags: Set.unmodifiable(tags),
-        dirtyLeaves: const <NodeKey>{},
-        dirtyElements: const <NodeKey, bool>{},
-        isFullReconcile: true,
-      ),
-    );
-    if (listeners.hasTextContentListeners) {
-      final text = readEditorState(
-        state,
-        () => $getRoot().getTextContent(),
-        editor: this,
+    _dispatchCommitListeners(() {
+      listeners.notifyUpdate(
+        EditorUpdate(
+          editorState: state,
+          previousEditorState: previous,
+          tags: Set.unmodifiable(tags),
+          dirtyLeaves: const <NodeKey>{},
+          dirtyElements: const <NodeKey, bool>{},
+          isFullReconcile: true,
+        ),
       );
-      if (text != _lastTextContent) {
-        _lastTextContent = text;
-        listeners.notifyTextContent(text);
-      }
-    }
+      _notifyTextContent(previous, state);
+    });
   }
 
   // -------------------------------------------------------------------
@@ -638,8 +680,8 @@ final class LexicalEditor {
     return parseEditorState(decoded);
   }
 
-  /// Serializes the committed document.
-  Map<String, Object?> toJson() => editorState.toJson();
+  /// Serializes the committed document, with this editor active.
+  Map<String, Object?> toJson() => editorState.toJson(editor: this);
 
   /// Serializes the committed document to a JSON string.
   String toJsonString() => jsonEncode(toJson());

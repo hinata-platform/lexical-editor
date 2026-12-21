@@ -43,6 +43,22 @@ final class HtmlExport {
     return buffer.toString();
   }
 
+  /// Renders the children of a block element, ending a trailing line break
+  /// with a terminating `<br>`.
+  ///
+  /// A `<br>` that ends a block is not rendered by a browser, so it is not
+  /// imported either — here or by Lexical. Without the terminator a block
+  /// ending in a line break renders one line short and loses the break on
+  /// the way back in. The marker is the one Lexical writes, so its importer
+  /// and a scrape of its live editor read the same thing.
+  String renderBlockChildren(ElementNode element) {
+    final html = renderChildren(element);
+    if (element.getLastChild() is! LineBreakNode || !html.endsWith('<br>')) {
+      return html;
+    }
+    return '$html<br data-lexical-managed-linebreak="true">';
+  }
+
   /// Renders one node.
   String renderNode(LexicalNode node) {
     for (final rule in custom) {
@@ -70,15 +86,20 @@ final class HtmlExport {
         final classAttribute = language == null
             ? ''
             : ' class="language-${escapeHtml(language)}"';
-        return '<pre><code$classAttribute>'
-            '${renderChildren(code)}</code></pre>';
+        // Lexical reads a code block's theme from this attribute.
+        final theme = code.theme;
+        final preAttributes = theme == null
+            ? ''
+            : ' data-theme="${escapeHtml(theme)}"';
+        return '<pre$preAttributes><code$classAttribute>'
+            '${renderBlockChildren(code)}</code></pre>';
       case final HeadingNode heading:
         final tag = 'h${heading.tag.level}';
         return '<$tag${_blockAttributes(heading)}>'
-            '${renderChildren(heading)}</$tag>';
+            '${renderBlockChildren(heading)}</$tag>';
       case final QuoteNode quote:
         return '<blockquote${_blockAttributes(quote)}>'
-            '${renderChildren(quote)}</blockquote>';
+            '${renderBlockChildren(quote)}</blockquote>';
       case final ListNode list:
         final tag = list.listType == ListType.number ? 'ol' : 'ul';
         final start = list.listType == ListType.number && list.start != 1
@@ -93,7 +114,7 @@ final class HtmlExport {
         final aria = checked == null
             ? ''
             : ' role="checkbox" aria-checked="$checked"';
-        return '<li$aria>${renderChildren(item)}</li>';
+        return '<li$aria>${renderBlockChildren(item)}</li>';
       case final LinkNode link:
         return '<a href="${escapeHtml(link.url)}"'
             '${_linkAttributes(link)}>${renderChildren(link)}</a>';
@@ -104,7 +125,7 @@ final class HtmlExport {
           return '<p${_blockAttributes(paragraph)}><br></p>';
         }
         return '<p${_blockAttributes(paragraph)}>'
-            '${renderChildren(paragraph)}</p>';
+            '${renderBlockChildren(paragraph)}</p>';
       case final LayoutContainerNode layout:
         // The playground's own markup, which its importer reads back.
         final template = layout.templateColumns;
@@ -116,12 +137,12 @@ final class HtmlExport {
             '${renderChildren(layout)}</div>';
       case final LayoutItemNode item:
         return '<div data-lexical-layout-item="true"${_blockAttributes(item)}>'
-            '${renderChildren(item)}</div>';
+            '${renderBlockChildren(item)}</div>';
       case final ElementNode element when element.isInline:
         return '<span>${renderChildren(element)}</span>';
       case final ElementNode element:
         return '<div${_blockAttributes(element)}>'
-            '${renderChildren(element)}</div>';
+            '${renderBlockChildren(element)}</div>';
       default:
         return escapeHtml(node.getTextContent());
     }
@@ -129,7 +150,21 @@ final class HtmlExport {
 
   String _renderText(TextNode node) {
     var html = escapeHtml(node.getTextContent());
-    final style = node.getStyle();
+    var style = node.getStyle();
+    // The capitalization formats are presentational, as text-transform is,
+    // and Lexical writes them that way.
+    for (final format in const [
+      TextFormat.lowercase,
+      TextFormat.uppercase,
+      TextFormat.capitalize,
+    ]) {
+      // A style that names a transform of its own already says it.
+      if (node.hasFormat(format) && !style.contains('text-transform')) {
+        final transform = 'text-transform: ${format.name}';
+        style = style.isEmpty ? transform : '$transform; $style';
+        break;
+      }
+    }
     if (style.isNotEmpty) {
       html = '<span style="${escapeHtml(style)}">$html</span>';
     }

@@ -73,7 +73,7 @@ package can introduce a selection shape the core has never heard of.
 `lexical_editor_flutter` tints the covered cells, so the rectangle a merge
 will act on is the rectangle you can see.
 
-Wire-compatible with `@lexical/table` 0.48.x.
+Wire-compatible with `@lexical/table` 0.48 to 0.54.
 
 ## Licence
 

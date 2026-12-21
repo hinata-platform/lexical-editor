@@ -27,6 +27,24 @@ reflected in the package `CHANGELOG` rather than merged silently.
 
 `--check` runs weekly in CI for exactly that reason.
 
+## Property corpus
+
+The corpus above is hand-picked, so it mostly holds default values — and a
+property the port drops compares equal to its default. `gen_property.mjs`
+draws each node's properties from the serialization schema the node declares
+upstream (`@lexical/fast-check`), canonicalizes every sample through real
+Lexical, and stores it twice: the legacy `full` form, and the `compact` form
+Lexical 0.51+ writes with `toJSON(true)`. `lexical_conformance` requires both
+to decode to the same document.
+
+```sh
+npm run property         # regenerate packages/lexical_conformance/test/property/corpus.jsonl.gz
+npm run property:check   # CI: the corpus is still what the installed Lexical produces
+```
+
+The seed is fixed, so a check that fails means upstream changed what it
+writes, not that the sample moved.
+
 ## Playground nodes
 
 `layout-container`, `layout-item` and `image` are shapes Lexical web documents

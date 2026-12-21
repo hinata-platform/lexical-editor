@@ -10,17 +10,17 @@ environment:
 resolution: workspace
 
 dependencies:
-  lexical_code: ^1.7.4
-  lexical_core: ^1.7.4
-  lexical_hashtag: ^1.7.4
-  lexical_history: ^1.7.5
-  lexical_image: ^1.11.0
-  lexical_layout: ^1.11.0
-  lexical_link: ^1.7.4
-  lexical_list: ^1.7.4
-  lexical_mark: ^1.7.4
-  lexical_rich_text: ^1.7.4
-  lexical_table: ^1.7.4
+  lexical_code: ^1.12.0
+  lexical_core: ^1.12.0
+  lexical_hashtag: ^1.12.0
+  lexical_history: ^1.12.0
+  lexical_image: ^1.12.0
+  lexical_layout: ^1.12.0
+  lexical_link: ^1.12.0
+  lexical_list: ^1.12.0
+  lexical_mark: ^1.12.0
+  lexical_rich_text: ^1.12.0
+  lexical_table: ^1.12.0
 
 dev_dependencies:
   lints: ^6.0.0

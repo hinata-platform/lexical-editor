@@ -1,5 +1,52 @@
 # Changelog
 
+## 1.12.0
+
+**Checked against Lexical 0.54.** Lexical 0.48 and 0.54 write the same full
+JSON for all 28 fixtures and for 4,085 documents sampled from the 0.54 node
+schemas, and the port now also reads the compact JSON Lexical writes since
+0.51, which leaves out defaults: a tab with no `detail` or `mode` reads as a
+tab.
+
+**Fixes from Lexical 0.49 to 0.54**, each with a test that failed before:
+
+- Importing JSON applies registered node replacements, as `$create…` does.
+- `splice` and `replace` keep sibling links intact when they move a sibling
+  of the node itself.
+- Text selection points are clamped when the text under them shrinks.
+- A collected element takes every one of its children with it.
+- Commit listeners run in order when one of them calls `read()`, and a text
+  content listener is only told about a real change of the text.
+- `TextNode.isSimpleText` reads the latest mode.
+- The missing-node error names the key and type and says how to guard a
+  stale reference.
+- `EditorState.read` and `toJson` take an optional `editor`, so nodes that
+  read the active editor export.
+- Editing: a split at an element point at offset 0 splits before the first
+  child; a derived style patch on an empty block applies once; equivalent
+  element and text endpoints read the same text; line deletion stops at a
+  hard line break; select all and delete leaves one empty paragraph and no
+  childless list or table; pasted blocks go in in order without a stray
+  empty paragraph; typing over a range keeps the format of the first text it
+  replaces.
+- Removing many children no longer computes an index per removal while a
+  selection exists: 10,000 removals went from about 1.4 s to 4 ms. Writable
+  nodes are cached for the rest of an update.
+
+**Node state stays where it belongs.** A writable clone owns its own node
+state, so a write such as `MentionNode.setData` no longer changes states
+committed earlier, undo entries included. `splitText` gives every part the
+state of the split node, and two text runs only merge when their state is
+the same, as Lexical does.
+
+**Enter keeps a paragraph's alignment and direction**, as Lexical's
+`ParagraphNode.insertNewAfter` does.
+
+**`$updateSelectionFormatFromContent`** gives a selection the format and
+style of the text it was moved to. `lexical_flutter` calls it after every
+move the user makes, which is what Lexical does on a browser
+`selectionchange`.
+
 ## 1.11.0
 
 **Blocks have a box of their own.** A block's CSS travels as NodeState under

@@ -1,7 +1,7 @@
 name: lexical_mention_flutter_example
 description: A runnable example of the Lexical mention typeahead.
 publish_to: none
-version: 1.0.0
+version: 1.12.0
 
 environment:
   sdk: ^3.8.0

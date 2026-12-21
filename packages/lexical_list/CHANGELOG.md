@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.12.0
+
+- A list without `listType`, as Lexical's compact export writes a number
+  list, reads as a number list; `ul` and `ol` read as their aliases.
+- An item that only holds a nested list uses up no number, as in Lexical:
+  `1. eins / 1. eins-a / 1. zwei` numbers the last item 2, not 3.
+- `checked` is cleared on items outside a check list, and a list split by
+  Enter or Backspace is a copy of the list it came from, keeping its
+  direction, format, indent and node state.
+
 ## 1.7.4
 
 No library changes. The packages version in lockstep — they are one library

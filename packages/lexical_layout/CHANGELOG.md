@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.12.0
+
+No library changes. Checked against Lexical 0.54 along with the rest of the
+set; the packages version in lockstep. See `lexical_core` for what changed.
+
 ## 1.11.0
 
 First release. `LayoutContainerNode` (`layout-container`, with

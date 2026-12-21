@@ -48,7 +48,7 @@ EditorState importEditorState(LexicalEditor editor, Map<String, Object?> json) {
   editor
     ..dirtyLeaves = <NodeKey>{}
     ..dirtyElements = <NodeKey, bool>{}
-    ..cloneNotNeeded = <NodeKey>{}
+    ..cloneNotNeeded = <NodeKey, LexicalNode>{}
     ..dirtyType = DirtyType.none;
   try {
     runInUpdateContext(editor, state, () {
@@ -147,7 +147,17 @@ LexicalNode _createNode(
     }
   }
 
-  final node = spec.instantiate();
+  // A registered replacement applies to imported nodes too, as it does to
+  // nodes built with their `$create` helper: an app that swaps the paragraph
+  // for its own subclass must get that subclass back when it opens a stored
+  // document. The node the replacement was handed is never attached, so it
+  // leaves the state again at once.
+  final instantiated = spec.instantiate();
+  final node = $applyNodeReplacement(instantiated);
+  if (!identical(node, instantiated)) {
+    $getActiveEditorState().nodeMapInternal.remove(instantiated.key);
+    editor.cloneNotNeeded.remove(instantiated.key);
+  }
   node.updateFromJson(json);
   if (node is TextNode) {
     budget.countText(node.textInternal.length);

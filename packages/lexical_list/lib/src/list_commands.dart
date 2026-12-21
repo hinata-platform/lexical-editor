@@ -87,8 +87,7 @@ bool _endListOnEmptyItem() {
   } else {
     // Splitting the list keeps the items below it in a list of their own,
     // rather than dropping them into the paragraph.
-    final tail = $createListNode(list.listType, list.start)
-      ..appendAll(following);
+    final tail = $copyListNode(list)..appendAll(following);
     list
       ..insertAfter(tail)
       ..insertAfter(paragraph);
@@ -109,8 +108,10 @@ bool _indentItems() {
     if (previous is! ListItemNode) continue;
     final list = item.getParentOrThrow();
     if (list is! ListNode) continue;
-    // Nesting is a list inside the *previous* item, which is how Lexical
-    // represents it — not by increasing an indent counter.
+    // Nesting is a list inside the *previous* item, not an indent counter.
+    // Lexical's own Tab puts the list in an item of its own instead; real
+    // Lexical 0.54 loads and edits this shape unchanged, so both open on
+    // either side without loss.
     final existing = previous.getLastChild();
     if (existing is ListNode) {
       existing.append(item);

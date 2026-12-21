@@ -100,8 +100,8 @@ final class _Inherited {
   /// Inherited `text-align` / `align`, applied to blocks that set none.
   final ElementFormat align;
 
-  _Inherited withFormat(int bit) =>
-      _Inherited(format: format | bit, text: text, align: align);
+  _Inherited withFormat(int bit, {int clear = 0}) =>
+      _Inherited(format: (format & ~clear) | bit, text: text, align: align);
 
   _Inherited withText(Map<String, String> more) => more.isEmpty
       ? this
@@ -280,12 +280,40 @@ final class HtmlImport {
 
     switch (tag) {
       case 'br':
+        // Browsers do not render a break that ends a block, so neither does
+        // the import, as upstream: `<p>a<br></p>` is one line, `<p><br></p>`
+        // an empty paragraph. The export writes a terminating break after a
+        // trailing line break for the same reason.
+        if (_endsBlock(element)) return const [];
         return [$createLineBreakNode()];
 
-      case 'b' || 'strong':
+      case 'b':
+        // Google Docs wraps a whole paste in `<b style="font-weight:normal">`,
+        // which is not bold.
+        final normal = declarations['font-weight'] == 'normal';
+        final (set, clear) = _formatFromStyle(declarations);
+        return _children(
+          element,
+          inherited.withFormat(
+            set | (normal ? 0 : TextFormat.bold.bit),
+            clear: clear,
+          ),
+          depth: depth,
+        );
+      case 'strong':
         return _children(
           element,
           inherited.withFormat(TextFormat.bold.bit),
+          depth: depth,
+        );
+      case 'span':
+        // Google Docs and Word for the web format text with a styled span —
+        // often a span around another span that holds the text. The formats
+        // add up, as they do across tags.
+        final (set, clear) = _formatFromStyle(declarations);
+        return _children(
+          element,
+          inherited.withFormat(set, clear: clear),
           depth: depth,
         );
       case 'i' || 'em':
@@ -338,16 +366,8 @@ final class HtmlImport {
         return [block($createHeadingNode(HeadingTag.values[level - 1]))];
       case 'blockquote':
         return [block($createQuoteNode())];
-      case 'pre':
-        return [
-          $createCodeNode(_languageOf(element))
-            ..append($createTextNode(element.text)),
-        ];
-      case 'code':
-        return [
-          $createCodeNode(_languageOf(element))
-            ..append($createTextNode(element.text)),
-        ];
+      case 'pre' || 'code':
+        return [_codeBlock(element)];
       case 'hr':
         return _rules ? [$createHorizontalRuleNode()] : const [];
       case 'img':
@@ -581,6 +601,106 @@ final class HtmlImport {
     }
     return result;
   }
+
+  /// The format bits [declarations] set on text, and the inherited ones they
+  /// clear: what Google Docs and Word write as a style instead of a tag.
+  ///
+  /// Formats only add up, as upstream's: an inner `font-weight: normal` does
+  /// not undo an outer bold. The capitalization formats are the exception —
+  /// they are one `text-transform`, so setting one clears the other two, and
+  /// `none` clears all three.
+  static (int, int) _formatFromStyle(Map<String, String> declarations) {
+    var format = 0;
+    var clear = 0;
+    const capitalization = {
+      'lowercase': TextFormat.lowercase,
+      'uppercase': TextFormat.uppercase,
+      'capitalize': TextFormat.capitalize,
+    };
+    final transform = declarations['text-transform'];
+    if (transform == 'none' || capitalization.containsKey(transform)) {
+      for (final value in capitalization.values) {
+        clear |= value.bit;
+      }
+      final set = capitalization[transform];
+      if (set != null) format |= set.bit;
+    }
+    final weight = declarations['font-weight'];
+    if (weight == '700' || weight == 'bold') format |= TextFormat.bold.bit;
+    if (declarations['font-style'] == 'italic') format |= TextFormat.italic.bit;
+    final decoration = (declarations['text-decoration'] ?? '').split(' ');
+    if (decoration.contains('line-through')) {
+      format |= TextFormat.strikethrough.bit;
+    }
+    if (decoration.contains('underline')) format |= TextFormat.underline.bit;
+    switch (declarations['vertical-align']) {
+      case 'sub':
+        format |= TextFormat.subscript.bit;
+      case 'super':
+        format |= TextFormat.superscript.bit;
+    }
+    return (format, clear);
+  }
+
+  /// Whether the `<br>` [element] is the last child of a block element,
+  /// whitespace aside — a break no browser renders.
+  static bool _endsBlock(dom.Element element) {
+    final parent = element.parent;
+    if (parent == null || !_isBlockElement(parent)) return false;
+    final siblings = parent.nodes;
+    var last = siblings.length - 1;
+    if (last > 0) {
+      final trailing = siblings[last];
+      if (trailing is dom.Text && trailing.text.trim().isEmpty) last--;
+    }
+    return last >= 0 && identical(siblings[last], element);
+  }
+
+  /// Upstream's block tags, less an element styled to display inline.
+  static bool _isBlockElement(dom.Element element) {
+    if ((_declarations(element)['display'] ?? '').startsWith('inline')) {
+      return false;
+    }
+    return _blockTags.contains(element.localName?.toLowerCase());
+  }
+
+  static const Set<String> _blockTags = {
+    'address',
+    'article',
+    'aside',
+    'blockquote',
+    'canvas',
+    'dd',
+    'div',
+    'dl',
+    'dt',
+    'fieldset',
+    'figcaption',
+    'figure',
+    'footer',
+    'form',
+    'h1',
+    'h2',
+    'h3',
+    'h4',
+    'h5',
+    'h6',
+    'header',
+    'hr',
+    'li',
+    'main',
+    'nav',
+    'noscript',
+    'ol',
+    'p',
+    'pre',
+    'section',
+    'table',
+    'td',
+    'tfoot',
+    'ul',
+    'video',
+  };
 
   static bool _isBlock(LexicalNode node) =>
       (node is ElementNode || node is DecoratorNode) && !node.isInline;
@@ -1147,6 +1267,72 @@ final class HtmlImport {
       );
     }
     return item;
+  }
+
+  /// A code block of [element]'s text, as code lines: text, line breaks and
+  /// tabs, never a `\n` inside a text node — what Lexical builds too.
+  CodeNode _codeBlock(dom.Element element) {
+    final buffer = StringBuffer();
+    // Whether the content so far ends in a `<br>`, which a browser does not
+    // render at the end of the block.
+    var endsInBreak = false;
+    void walk(dom.Node node) {
+      if (node is dom.Text) {
+        if (node.text.isEmpty) return;
+        buffer.write(node.text);
+        endsInBreak = false;
+      } else if (node is dom.Element) {
+        if (node.localName?.toLowerCase() == 'br') {
+          buffer.write('\n');
+          endsInBreak = true;
+          return;
+        }
+        for (final child in node.nodes) {
+          walk(child);
+        }
+      }
+    }
+
+    for (final child in element.nodes) {
+      walk(child);
+    }
+    var text = buffer.toString();
+    if (endsInBreak) text = text.substring(0, text.length - 1);
+    if (text.length > limits.maxTextLength) {
+      text = text.substring(0, limits.maxTextLength);
+    }
+
+    String? attribute(String name) {
+      for (final candidate in [element, ...element.children]) {
+        final value = candidate.attributes[name];
+        if (value != null && value.isNotEmpty) return value;
+      }
+      return null;
+    }
+
+    final code = $createCodeNode(
+      attribute('data-language') ?? _languageOf(element),
+    );
+    final theme = attribute('data-theme');
+    if (theme != null) code.setTheme(theme);
+    final run = StringBuffer();
+    void flush() {
+      if (run.isEmpty) return;
+      code.append($createTextNode(run.toString()));
+      run.clear();
+    }
+
+    for (final unit in text.split('')) {
+      if (unit == '\n' || unit == '\t') {
+        flush();
+        code.append(unit == '\n' ? $createLineBreakNode() : $createTabNode());
+      } else {
+        run.write(unit);
+      }
+    }
+    flush();
+    _nodeCount += code.childrenSize;
+    return code;
   }
 
   bool _isInsidePre(dom.Element element) {

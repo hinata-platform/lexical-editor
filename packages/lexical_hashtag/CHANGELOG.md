@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.12.0
+
+- Text that becomes a hashtag, or a hashtag that becomes text again, keeps
+  its node state.
+- A `#` right after text in another format is not a tag start, as in
+  Lexical: bold "b" followed by "#tag" stays text.
+
 ## 1.7.4
 
 **A hashtag can be typed.** Not a change in this package: the transform

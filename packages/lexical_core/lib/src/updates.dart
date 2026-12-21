@@ -112,7 +112,7 @@ void $setNodeKey(LexicalNode node, NodeKey? existingKey) {
   } else {
     editor.dirtyLeaves.add(fresh);
   }
-  editor.cloneNotNeeded.add(fresh);
+  editor.cloneNotNeeded[fresh] = node;
   if (editor.dirtyType == DirtyType.none) {
     editor.dirtyType = DirtyType.hasDirtyNodes;
   }
@@ -186,9 +186,11 @@ T $applyNodeReplacement<T extends LexicalNode>(T node) {
 // ---------------------------------------------------------------------------
 
 /// Marks [node] dirty. Never call directly — use `getWritable()`.
+///
+/// [node] must be the latest version from the active editor state.
 @internal
 void internalMarkNodeAsDirty(LexicalNode node) {
-  final latest = node.getLatest<LexicalNode>();
+  final latest = node;
   final editor = $getActiveEditor();
   final state = $getActiveEditorState();
   final parent = latest.parentKey;
@@ -373,9 +375,15 @@ void $moveSelectionPointsAfterSplit(NodeKey original, List<TextNode> parts) {
 void _relocateSelectionOffRemovedNode(LexicalNode node, ElementNode parent) {
   final selection = $getActiveEditorState().selection;
   if (selection is! RangeSelection) return;
+  if (selection.anchor.key != node.key && selection.focus.key != node.key) {
+    return;
+  }
   final prev = node.getPreviousSibling();
   final next = node.getNextSibling();
-  final index = node.indexWithinParent;
+  // The index walks the parent's children from the first one, so it is only
+  // computed when a point needs it: computed for every removal, taking the
+  // children of a large block away one by one is quadratic.
+  int? index;
   for (final point in [selection.anchor, selection.focus]) {
     if (point.key != node.key) continue;
     if (prev is TextNode) {
@@ -383,6 +391,7 @@ void _relocateSelectionOffRemovedNode(LexicalNode node, ElementNode parent) {
     } else if (next is TextNode) {
       point.set(next.key, 0, PointType.text);
     } else {
+      index ??= node.indexWithinParent;
       point.set(parent.key, index < 0 ? 0 : index, PointType.element);
     }
   }

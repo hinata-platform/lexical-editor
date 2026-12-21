@@ -12,7 +12,7 @@ import 'package:meta/meta.dart';
 /// is the field upstream fills with the running `lexical` package version. No
 /// importer is known to *act* on it — it exists so a file can be diagnosed
 /// years later, which is reason enough to fill it in truthfully.
-const String lexicalCompatibleVersion = '0.48.0';
+const String lexicalCompatibleVersion = '0.54.0';
 
 /// What upstream writes when no application names itself.
 const String defaultDocumentSource = 'Lexical';
@@ -23,7 +23,7 @@ const String defaultDocumentSource = 'Lexical';
 /// { "editorState": { "root": … },
 ///   "lastSaved": 1753488000000,
 ///   "source": "Lexical",
-///   "version": "0.48.0" }
+///   "version": "0.54.0" }
 /// ```
 ///
 /// This is `SerializedDocument` from `@lexical/file`, field for field. That

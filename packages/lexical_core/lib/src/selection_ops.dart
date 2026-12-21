@@ -352,7 +352,14 @@ extension RangeSelectionEditing on RangeSelection {
   /// The plain text the selection covers.
   String getTextContent() {
     if (isCollapsed) return '';
-    final (start, end) = orderedPoints;
+    final (rawStart, rawEnd) = orderedPoints;
+    // An element point beside a text node names the same position as a text
+    // point at that node's edge. Without resolving it, an end at (paragraph, 2)
+    // counts as the paragraph and takes every run in it, not only the first
+    // two.
+    final start = _preferLeaf(rawStart, towardsEnd: true);
+    final end = _preferLeaf(rawEnd, towardsEnd: false);
+    if (start.isSamePosition(end)) return '';
     final startNode = start.getNode();
     final endNode = end.getNode();
     if (startNode == null || endNode == null) return '';
@@ -401,6 +408,15 @@ extension RangeSelectionEditing on RangeSelection {
   void insertText(String text) {
     errorOnReadOnly();
     final (start, end) = orderedPoints;
+    if (text.isNotEmpty && !isCollapsed) {
+      // Typing over a range keeps the look of what it replaces: the format and
+      // style of the first selected run, whichever way the range was dragged.
+      final first = _firstCoveredRun(start, end);
+      if (first != null) {
+        format = first.getFormat();
+        style = first.getStyle();
+      }
+    }
     final caret = _deleteBetween(
       Point(start.key, start.offset, start.type),
       Point(end.key, end.offset, end.type),
@@ -467,7 +483,7 @@ extension RangeSelectionEditing on RangeSelection {
   void deleteCharacter({required bool backwards}) {
     errorOnReadOnly();
     if (!isCollapsed) {
-      removeText();
+      _removeTextWideningWholeDocument();
       return;
     }
     if (_deleteAdjacentDecorator(backwards: backwards)) return;
@@ -499,7 +515,7 @@ extension RangeSelectionEditing on RangeSelection {
   void deleteWord({required bool backwards}) {
     errorOnReadOnly();
     if (!isCollapsed) {
-      removeText();
+      _removeTextWideningWholeDocument();
       return;
     }
     if (_deleteAdjacentDecorator(backwards: backwards)) return;
@@ -508,24 +524,45 @@ extension RangeSelectionEditing on RangeSelection {
     _deleteTowards(moved, backwards: backwards);
   }
 
-  /// Deletes to the start or end of the current block.
+  /// Deletes to the start or end of the current line.
   ///
-  /// **Block**, not visual line: where a line wraps is a property of the
-  /// laid-out text, which the model cannot know. `lexical_flutter` overrides
-  /// this command at a higher priority with true line semantics when the
-  /// block is on screen; this is the fallback and the headless behaviour.
+  /// A line ends at a [LineBreakNode] or at the block's edge. Soft wraps are
+  /// not lines here: where a line wraps is a property of the laid-out text,
+  /// which the model cannot know. A caret already at the line's edge deletes
+  /// one character instead — the line break, or the block boundary.
   void deleteLine({required bool backwards}) {
     errorOnReadOnly();
     if (!isCollapsed) {
-      removeText();
+      _removeTextWideningWholeDocument();
       return;
     }
     final node = focus.getNode();
     if (node == null) return;
     final block = _blockOf(node);
-    final target = backwards ? _firstPointIn(block) : _lastPointIn(block);
+    var target = backwards ? _firstPointIn(block) : _lastPointIn(block);
     if (target == null) return;
-    if (target.key == focus.key && target.offset == focus.offset) return;
+    // A hard line break ends a line as surely as the block's edge does, so the
+    // deletion stops at the first one between the caret and that edge.
+    final lineBreak = _nearestLineBreak(block, focus, backwards: backwards);
+    if (lineBreak != null) {
+      final parent = lineBreak.getParent()!;
+      final index = lineBreak.indexWithinParent;
+      target = Point(
+        parent.key,
+        backwards ? index + 1 : index,
+        PointType.element,
+      );
+    }
+    if (_canonicalPoint(
+      target,
+      before: !backwards,
+    ).isSamePosition(_canonicalPoint(focus, before: !backwards))) {
+      // Already at the line's edge: delete what is on the other side of it —
+      // the line break, or the boundary to the neighbouring block — as one
+      // character, the way upstream does.
+      deleteCharacter(backwards: backwards);
+      return;
+    }
     _deleteTowards(target, backwards: backwards);
   }
 
@@ -773,6 +810,101 @@ Point? _lastPointIn(ElementNode element) {
   return Point(element.key, element.childrenSize, PointType.element);
 }
 
+/// The line break nearest to [point] on its [backwards] side within [block],
+/// looking through inline elements, or `null` when there is none.
+LineBreakNode? _nearestLineBreak(
+  ElementNode block,
+  Point point, {
+  required bool backwards,
+}) {
+  LineBreakNode? found;
+  void visit(ElementNode element) {
+    for (final child in element.children) {
+      if (child is LineBreakNode) {
+        final parent = child.getParent()!;
+        final index = child.indexWithinParent;
+        if (backwards) {
+          // Starts before the point: the last one wins.
+          if (_comparePoints(
+                Point(parent.key, index, PointType.element),
+                point,
+              ) <
+              0) {
+            found = child;
+          }
+        } else if (found == null &&
+            _comparePoints(
+                  Point(parent.key, index + 1, PointType.element),
+                  point,
+                ) >
+                0) {
+          // Ends after the point: the first one wins.
+          found = child;
+        }
+      } else if (child is ElementNode && child.isInline) {
+        visit(child);
+      }
+    }
+  }
+
+  visit(block);
+  return found;
+}
+
+/// [point] in the one form two equivalent positions share.
+///
+/// An element point steps down into the text or inline element next to it —
+/// the one after it, or with [before] the one before it — so a caret written
+/// as `(paragraph, 2)` compares equal to the same caret written as the start
+/// of the run at index 2.
+Point _canonicalPoint(Point point, {required bool before}) {
+  var current = point;
+  while (current.type == PointType.element) {
+    final element = current.getNode();
+    if (element is! ElementNode) break;
+    final index = before ? current.offset - 1 : current.offset;
+    if (index < 0 || index >= element.childrenSize) break;
+    final child = element.getChildAtIndex(index);
+    if (child is TextNode) {
+      return before
+          ? Point(child.key, child.getTextContentSize(), PointType.text)
+          : Point(child.key, 0, PointType.text);
+    }
+    if (child is! ElementNode || !child.isInline) break;
+    current = Point(
+      child.key,
+      before ? child.childrenSize : 0,
+      PointType.element,
+    );
+  }
+  return current;
+}
+
+/// The first text node that the range from [start] to [end] covers at least
+/// one character of, or `null` when it covers none.
+///
+/// A range that starts at the very end of a run does not cover that run. The
+/// input path resolves the join between two runs to the end of the left one,
+/// so a replacement of the right one arrives starting there; its format is the
+/// one being replaced.
+TextNode? _firstCoveredRun(Point start, Point end) {
+  final startNode = start.getNode();
+  final endNode = end.getNode();
+  if (startNode == null || endNode == null) return null;
+  for (final node in _leavesBetween(startNode, endNode)) {
+    if (node is! TextNode) continue;
+    final size = node.getTextContentSize();
+    final from = node.key == start.key && start.type == PointType.text
+        ? start.offset
+        : 0;
+    final to = node.key == end.key && end.type == PointType.text
+        ? end.offset
+        : size;
+    if (to > from) return node;
+  }
+  return null;
+}
+
 /// Every leaf from [start] to [end] inclusive, in document order.
 List<LexicalNode> _leavesBetween(LexicalNode start, LexicalNode end) {
   if (start.key == end.key) return [start];
@@ -881,7 +1013,10 @@ Point _deleteBetween(Point rawStart, Point rawEnd) {
     return caret;
   }
 
-  final caret = _trimNodeStart(start, startNode, startNode);
+  // The far end is kept: when the range starts on the root itself — before a
+  // leading block decorator — the root is the start node, and trimming it
+  // without this would take the block the range ends in as well.
+  final caret = _trimNodeStart(start, startNode, endNode);
   _removeFollowingWithin(startBlock, startNode);
   _trimNodeEnd(end, endNode, endNode);
   _removePrecedingWithin(endBlock, endNode);
@@ -893,9 +1028,46 @@ Point _deleteBetween(Point rawStart, Point rawEnd) {
         startBlock.append(child);
       }
       _removeBlockAndEmptyAncestors(endBlock);
+    } else if (startBlock is RootNode &&
+        endBlock.children.every(
+          (child) => child is TextNode && child.getTextContentSize() == 0,
+        )) {
+      // Every character of the block went. Trimming leaves its run behind
+      // with no text in it, which counts as nothing here.
+      return _removeEmptiedFromRoot(endBlock) ?? caret;
     }
   }
   return caret;
+}
+
+/// Removes [block], emptied by a range that began on the root, and every
+/// ancestor that is left empty by it, and returns the caret when the root is
+/// left with nothing.
+///
+/// A block directly under the root stays: an empty paragraph is a valid
+/// document. A container that may be empty stays too when it is the root's
+/// last child. One that may not — a list, a table — goes like any other
+/// emptied ancestor, and the root gets a paragraph to put the caret in,
+/// instead of holding a childless list.
+Point? _removeEmptiedFromRoot(ElementNode block) {
+  var parent = block.getParent();
+  if (parent == null || parent is RootNode) return null;
+  block.remove(preserveEmptyParent: true);
+  while (parent != null && parent is! RootNode && parent.isEmpty) {
+    final grandparent = parent.getParent();
+    if (grandparent is RootNode &&
+        grandparent.childrenSize <= 1 &&
+        parent.canBeEmpty) {
+      break;
+    }
+    parent.remove(preserveEmptyParent: true);
+    parent = grandparent;
+  }
+  final root = $getRoot();
+  if (!root.isEmpty) return null;
+  final paragraph = $createParagraphNode();
+  root.append(paragraph);
+  return Point(paragraph.key, 0, PointType.element);
 }
 
 void _removeStrictlyBetween(LexicalNode start, LexicalNode end) {
@@ -1260,12 +1432,22 @@ extension on RangeSelection {
 
     if (block is RootNode) {
       block.splice(anchor.offset.clamp(0, block.childrenSize), 0, nodes);
+    } else if (!block.isEmpty && $isAtStartOfNode(anchor, block)) {
+      // Nothing of the block lies before the caret, so the content goes above
+      // it and the block stays whole. Splitting would leave an empty block in
+      // front of what was inserted.
+      for (final insert in nodes) {
+        block.insertBefore(insert);
+      }
     } else {
       final tail = _splitBlockContentAt(block, anchor);
-      var previous = block;
+      LexicalNode previous = block;
       for (final insert in nodes) {
+        // Each node goes after the one before it, block decorators included:
+        // stepping only over elements put the trailing text above a divider
+        // inserted mid-paragraph instead of below it.
         previous.insertAfter(insert);
-        if (insert is ElementNode) previous = insert;
+        previous = insert;
       }
       if (tail.isNotEmpty) {
         final trailing = block.insertNewAfter(isAtEnd: false)..appendAll(tail);
@@ -1341,8 +1523,12 @@ LexicalNode? _splitInlineAt(ElementNode block, Point point) {
   }
 
   if (node is ElementNode) {
-    if (node.key == block.key) return node.getChildAtIndex(point.offset - 1);
-    final child = node.getChildAtIndex(point.offset - 1);
+    // Offset 0 is before the first child. Asking for index -1 instead would
+    // count from the end and put the split after the *last* child.
+    final child = point.offset > 0
+        ? node.getChildAtIndex(point.offset - 1)
+        : null;
+    if (node.key == block.key) return child;
     if (child != null) return _liftToBlockChild(block, child);
     return _childOfBlock(block, node).getPreviousSibling();
   }
@@ -1390,6 +1576,36 @@ LexicalNode _liftToBlockChild(ElementNode block, LexicalNode node) {
 enum _Unit { character, word }
 
 extension on RangeSelection {
+  /// Removes the selected content, taking the blocks themselves when the
+  /// range covers the whole document.
+  ///
+  /// Select all and delete has to leave the document the way a new one
+  /// starts: one empty paragraph. Removing only the text would leave the first
+  /// block behind, emptied but still a heading or a quote, and the next
+  /// character typed would come out in that block's style. Widening the range
+  /// to the root's own children makes it contain the blocks, so no block type
+  /// has to be asked whether it should dissolve. Replacing the text by typing
+  /// over it goes through [RangeSelectionEditing.insertText] instead and keeps
+  /// the block, as upstream does.
+  void _removeTextWideningWholeDocument() {
+    final root = $getRoot();
+    final (start, end) = orderedPoints;
+    if (root.isEmpty ||
+        !$isAtStartOfNode(start, root) ||
+        !$isAtEndOfNode(end, root)) {
+      removeText();
+      return;
+    }
+    anchor.set(root.key, 0, PointType.element);
+    focus.set(root.key, root.childrenSize, PointType.element);
+    removeText();
+    if (root.isEmpty) {
+      final paragraph = $createParagraphNode();
+      root.append(paragraph);
+      _collapseAt(Point(paragraph.key, 0, PointType.element));
+    }
+  }
+
   /// Removes the block decorator the caret is about to run into, if there is
   /// one. See [_adjacentBlockDecorator].
   bool _deleteAdjacentDecorator({required bool backwards}) {

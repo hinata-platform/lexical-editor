@@ -32,7 +32,7 @@ editor.setEditorState(editorStateFromSerializedDocument(editor, opened));
   "editorState": { "root": { "children": [], "type": "root", "version": 1 } },
   "lastSaved": 1753488000000,
   "source": "Lexical",
-  "version": "0.48.0"
+  "version": "0.54.0"
 }
 ```
 

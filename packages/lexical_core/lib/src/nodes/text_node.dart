@@ -3,12 +3,15 @@ library;
 
 import 'package:meta/meta.dart';
 
+import '../json/json_equality.dart';
+import '../node_state.dart';
 import '../updates.dart';
 import 'lexical_node.dart';
 
 /// A single text format, as a bit in a text node's format mask.
 ///
-/// Values are fixed by the wire format and verified against lexical 0.48.
+/// Values are fixed by the wire format and verified against Lexical 0.48 and
+/// 0.54.
 /// Do not allocate new flags above bit 30: bitwise operations compile to
 /// 32-bit semantics under dart2js, and the format field is plain JSON.
 enum TextFormat {
@@ -211,7 +214,8 @@ class TextNode extends LexicalNode {
   /// Subclasses (hashtags, code highlights) are not simple text even when
   /// their fields are identical, because merging them would change their
   /// type.
-  bool get isSimpleText => type == 'text' && modeInternal == TextMode.normal;
+  bool get isSimpleText =>
+      type == 'text' && getLatest<TextNode>().modeInternal == TextMode.normal;
 
   /// Whether formatting and styling may change this node.
   ///
@@ -271,7 +275,22 @@ class TextNode extends LexicalNode {
       getMode() == other.getMode() &&
       !isUnmergeable &&
       !other.isUnmergeable &&
-      type == other.type;
+      type == other.type &&
+      _sameState(
+        getLatest<TextNode>().state,
+        other.getLatest<TextNode>().state,
+      );
+
+  static bool _sameState(NodeState? a, NodeState? b) {
+    final aEmpty = a == null || a.isEmpty;
+    final bEmpty = b == null || b.isEmpty;
+    if (aEmpty || bEmpty) return aEmpty && bEmpty;
+    return jsonFirstDifference(
+          {'f': a.flat, 'n': a.nested},
+          {'f': b.flat, 'n': b.nested},
+        ) ==
+        null;
+  }
 
   /// Replaces [delCount] code units at [offset] with [newText].
   ///
@@ -324,7 +343,8 @@ class TextNode extends LexicalNode {
         ..formatInternal = writableSelf.formatInternal
         ..styleInternal = writableSelf.styleInternal
         ..modeInternal = writableSelf.modeInternal
-        ..detailInternal = writableSelf.detailInternal;
+        ..detailInternal = writableSelf.detailInternal
+        ..state = writableSelf.state?.copy();
       previous.insertAfter(node);
       result.add(node);
       previous = node;
