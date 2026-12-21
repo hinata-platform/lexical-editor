@@ -33,7 +33,12 @@ final class TabNode extends TextNode {
   @override
   void updateFromJson(Map<String, Object?> json) {
     super.updateFromJson(json);
+    // A tab's text, detail and mode are fixed, so they are derived here
+    // rather than read: Lexical's compact export (0.51+) omits them, and a
+    // foreign value must not make a tab mergeable or atomic.
     textInternal = '\t';
+    detailInternal = TextDetail.unmergeable.bit;
+    modeInternal = TextMode.normal;
   }
 }
 
