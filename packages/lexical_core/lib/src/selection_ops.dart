@@ -515,12 +515,12 @@ extension RangeSelectionEditing on RangeSelection {
     _deleteTowards(moved, backwards: backwards);
   }
 
-  /// Deletes to the start or end of the current block.
+  /// Deletes to the start or end of the current line.
   ///
-  /// **Block**, not visual line: where a line wraps is a property of the
-  /// laid-out text, which the model cannot know. `lexical_flutter` overrides
-  /// this command at a higher priority with true line semantics when the
-  /// block is on screen; this is the fallback and the headless behaviour.
+  /// A line ends at a [LineBreakNode] or at the block's edge. Soft wraps are
+  /// not lines here: where a line wraps is a property of the laid-out text,
+  /// which the model cannot know. A caret already at the line's edge deletes
+  /// one character instead — the line break, or the block boundary.
   void deleteLine({required bool backwards}) {
     errorOnReadOnly();
     if (!isCollapsed) {
@@ -530,9 +530,30 @@ extension RangeSelectionEditing on RangeSelection {
     final node = focus.getNode();
     if (node == null) return;
     final block = _blockOf(node);
-    final target = backwards ? _firstPointIn(block) : _lastPointIn(block);
+    var target = backwards ? _firstPointIn(block) : _lastPointIn(block);
     if (target == null) return;
-    if (target.key == focus.key && target.offset == focus.offset) return;
+    // A hard line break ends a line as surely as the block's edge does, so the
+    // deletion stops at the first one between the caret and that edge.
+    final lineBreak = _nearestLineBreak(block, focus, backwards: backwards);
+    if (lineBreak != null) {
+      final parent = lineBreak.getParent()!;
+      final index = lineBreak.indexWithinParent;
+      target = Point(
+        parent.key,
+        backwards ? index + 1 : index,
+        PointType.element,
+      );
+    }
+    if (_canonicalPoint(
+      target,
+      before: !backwards,
+    ).isSamePosition(_canonicalPoint(focus, before: !backwards))) {
+      // Already at the line's edge: delete what is on the other side of it —
+      // the line break, or the boundary to the neighbouring block — as one
+      // character, the way upstream does.
+      deleteCharacter(backwards: backwards);
+      return;
+    }
     _deleteTowards(target, backwards: backwards);
   }
 
@@ -778,6 +799,76 @@ Point? _lastPointIn(ElementNode element) {
   }
   if (child is ElementNode) return _lastPointIn(child);
   return Point(element.key, element.childrenSize, PointType.element);
+}
+
+/// The line break nearest to [point] on its [backwards] side within [block],
+/// looking through inline elements, or `null` when there is none.
+LineBreakNode? _nearestLineBreak(
+  ElementNode block,
+  Point point, {
+  required bool backwards,
+}) {
+  LineBreakNode? found;
+  void visit(ElementNode element) {
+    for (final child in element.children) {
+      if (child is LineBreakNode) {
+        final parent = child.getParent()!;
+        final index = child.indexWithinParent;
+        if (backwards) {
+          // Starts before the point: the last one wins.
+          if (_comparePoints(
+                Point(parent.key, index, PointType.element),
+                point,
+              ) <
+              0) {
+            found = child;
+          }
+        } else if (found == null &&
+            _comparePoints(
+                  Point(parent.key, index + 1, PointType.element),
+                  point,
+                ) >
+                0) {
+          // Ends after the point: the first one wins.
+          found = child;
+        }
+      } else if (child is ElementNode && child.isInline) {
+        visit(child);
+      }
+    }
+  }
+
+  visit(block);
+  return found;
+}
+
+/// [point] in the one form two equivalent positions share.
+///
+/// An element point steps down into the text or inline element next to it —
+/// the one after it, or with [before] the one before it — so a caret written
+/// as `(paragraph, 2)` compares equal to the same caret written as the start
+/// of the run at index 2.
+Point _canonicalPoint(Point point, {required bool before}) {
+  var current = point;
+  while (current.type == PointType.element) {
+    final element = current.getNode();
+    if (element is! ElementNode) break;
+    final index = before ? current.offset - 1 : current.offset;
+    if (index < 0 || index >= element.childrenSize) break;
+    final child = element.getChildAtIndex(index);
+    if (child is TextNode) {
+      return before
+          ? Point(child.key, child.getTextContentSize(), PointType.text)
+          : Point(child.key, 0, PointType.text);
+    }
+    if (child is! ElementNode || !child.isInline) break;
+    current = Point(
+      child.key,
+      before ? child.childrenSize : 0,
+      PointType.element,
+    );
+  }
+  return current;
 }
 
 /// Every leaf from [start] to [end] inclusive, in document order.
