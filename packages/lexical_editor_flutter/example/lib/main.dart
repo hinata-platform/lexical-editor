@@ -16,40 +16,68 @@
 // mention picker opens, over the list of people at the bottom of this file.
 // Put it in a code block and the bar offers the language it is written in —
 // see code_actions.dart.
-// The panel on the right shows the document as markdown, as JSON, or as a
-// .lexical file.
+// The panel on the right shows the document as markdown, as JSON, as HTML or
+// as a .lexical file. The Samples menu in the header loads one document per
+// package — see samples.dart.
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:lexical_editor_flutter/lexical_editor_flutter.dart';
 import 'package:lexical_file/lexical_file.dart';
+import 'package:lexical_html/lexical_html.dart';
 import 'package:lexical_markdown/lexical_markdown.dart';
 
 import 'app_theme.dart';
 import 'brand_header.dart';
 import 'code_actions.dart';
+import 'collab_demo.dart';
 import 'comments.dart';
 import 'editor_card.dart';
 import 'editor_toolbar.dart';
 import 'insert_media.dart';
+import 'samples.dart';
 import 'selection_toolbar.dart';
 import 'side_panel.dart';
 import 'table_actions.dart';
 
-void main() => runApp(const ExampleApp());
+/// On the web, `?sample=tables&panel=json` opens the page on a sample and a
+/// tab; anywhere else, and without them, it opens on the overview.
+void main() {
+  final query = Uri.base.queryParameters;
+  runApp(
+    ExampleApp(
+      sample: Sample.byName(query['sample']) ?? Sample.overview,
+      panel: Panel.values.where((p) => p.name == query['panel']).firstOrNull,
+    ),
+  );
+}
 
 class ExampleApp extends StatelessWidget {
-  const ExampleApp({super.key});
+  const ExampleApp({super.key, this.sample = Sample.overview, this.panel});
+
+  /// The document the page opens on.
+  final Sample sample;
+
+  /// The tab beside it; the sample's own when `null`.
+  final Panel? panel;
 
   @override
   Widget build(BuildContext context) => MaterialApp(
     title: 'lexical_editor_flutter',
     debugShowCheckedModeBanner: false,
     theme: demoTheme(),
-    home: const EditorPage(),
+    home: EditorPage(sample: sample, panel: panel),
   );
 }
 
 class EditorPage extends StatefulWidget {
-  const EditorPage({super.key});
+  const EditorPage({super.key, this.sample = Sample.overview, this.panel});
+
+  /// The document the page opens on.
+  final Sample sample;
+
+  /// The tab beside it; the sample's own when `null`.
+  final Panel? panel;
 
   @override
   State<EditorPage> createState() => _EditorPageState();
@@ -64,103 +92,31 @@ class _EditorPageState extends State<EditorPage> {
   final GlobalKey<LexicalEditableState> _editableKey =
       GlobalKey<LexicalEditableState>();
   final CommentStore comments = CommentStore();
-  Panel _panel = Panel.markdown;
+  late Panel _panel = widget.panel ?? widget.sample.panel;
+  late Sample _sample = widget.sample;
 
   @override
   void initState() {
     super.initState();
-    editor.update(() {
-      $getRoot()
-        ..clear()
-        ..append(
-          $createHeadingNode(HeadingTag.h1)
-            ..append($createTextNode('Lexical, on Flutter')),
-        )
-        ..append(
-          $createParagraphNode()
-            ..append($createTextNode('Type here. All of it is real: '))
-            ..append($createTextNode('bold')..setFormat(TextFormat.bold.bit))
-            ..append($createTextNode(', '))
-            ..append(
-              $createTextNode('italic')..setFormat(TextFormat.italic.bit),
-            )
-            ..append($createTextNode(', lists, quotes, code, tables.')),
-        )
-        ..append(
-          $createListNode(ListType.check)
-            ..append(
-              $createListItemNode(true)
-                ..append($createTextNode('Tab nests a list')),
-            )
-            ..append(
-              $createListItemNode(false)
-                ..append($createTextNode('Enter on an empty item leaves it')),
-            ),
-        )
-        ..append(
-          $createQuoteNode()
-            ..append($createTextNode('A quotation — undo it with ⌘Z.')),
-        )
-        // An image lives *inside* a paragraph, because upstream's is inline.
-        // Drag its corners; the size is written once, when the drag ends.
-        ..append(
-          $createParagraphNode()..append(
-            $createImageNode(
-              src: 'https://picsum.photos/seed/lexical/900/600',
-              altText: 'An example image',
-              width: 420,
-              height: 280,
-            )..setCaptionText('Drag it by the corners'),
-          ),
-        )
-        // The runs inside this are not written here: the text goes in, and a
-        // transform splits it into classified runs on every commit. Put the
-        // caret in it and the bar over the document offers the other fourteen
-        // languages — the same text, re-coloured.
-        ..append(
-          $createCodeNode('dart')..append(
-            $createTextNode(r'''void main() {
-  final editor = createLexicalEditor();
-  editor.update(() {
-    $getRoot().append($createParagraphNode());
-  }); // type in here — the colours follow
-}'''),
-          ),
-        )
-        // A video is a block of its own — and in Lexical, "video" means
-        // YouTube. See insert_media.dart for what happens to anything else.
-        ..append($createYouTubeNode('dQw4w9WgXcQ'))
-        // Put the caret in a cell and a second bar appears with everything
-        // that can be done to a table — see table_actions.dart. Tab walks
-        // the cells, and dragging across cells selects a rectangle.
-        ..append(_sampleTable())
-        ..append($createParagraphNode());
-    }, discrete: true);
+    // Before the field mounts, so history never sees it: the first ⌘Z has
+    // nothing to undo rather than an empty page to go back to.
+    editor.update(
+      () => $loadSample(_sample, comments: comments, markdown: _transformers),
+      discrete: true,
+    );
   }
 
-  /// A 3x3 table with a header row, filled so the grid is readable.
-  TableNode _sampleTable() {
-    const rows = [
-      ['Package', 'What it does', 'Pure Dart'],
-      ['lexical_table', 'Rows, columns, merges', 'yes'],
-      ['lexical_embed', 'YouTube, tweets, Figma', 'no'],
-    ];
-    final table = $createTableNodeWithDimensions(
-      rows.length,
-      rows.first.length,
-      includeHeaders: true,
-    );
-    final grid = $computeTableGrid(table);
-    for (var row = 0; row < rows.length; row++) {
-      for (var column = 0; column < rows[row].length; column++) {
-        final cell = grid.at(row, column)?.cell;
-        final paragraph = cell?.getFirstChild();
-        if (paragraph is ElementNode) {
-          paragraph.append($createTextNode(rows[row][column]));
-        }
-      }
+  /// Replaces the document with [sample], as one step ⌘Z can take back.
+  void _load(Sample sample) {
+    if (sample != Sample.collab) {
+      editor.update(
+        () => $loadSample(sample, comments: comments, markdown: _transformers),
+      );
     }
-    return table;
+    setState(() {
+      _sample = sample;
+      _panel = sample.panel;
+    });
   }
 
   /// Marks the selection and opens a thread on it.
@@ -248,6 +204,20 @@ class _EditorPageState extends State<EditorPage> {
 
   String get _markdown =>
       editor.read(() => $convertToMarkdown(transformers: _transformers));
+
+  /// JSON for reading: what is written is the same data, indented.
+  static const JsonEncoder _pretty = JsonEncoder.withIndent('  ');
+
+  /// The document as HTML, one block to a line so it can be read.
+  ///
+  /// Whitespace between block elements renders as nothing, so what is copied
+  /// is still the same document.
+  String get _html => editor
+      .read($generateHtmlFromNodes)
+      .replaceAllMapped(
+        RegExp('(</(?:p|h[1-6]|ul|ol|blockquote|pre|table|div)>)'),
+        (match) => '${match[1]}\n',
+      );
 
   /// The document as a `.lexical` file — what the playground's Export writes.
   String get _lexicalFile => serializedDocumentFromEditorState(
@@ -342,8 +312,9 @@ class _EditorPageState extends State<EditorPage> {
         onSelect: (value) => setState(() => _panel = value),
         text: switch (_panel) {
           Panel.markdown => _markdown,
-          Panel.json => editor.toJsonString(),
-          Panel.file => _lexicalFile,
+          Panel.json => _pretty.convert(editor.toJson()),
+          Panel.html => _html,
+          Panel.file => _pretty.convert(jsonDecode(_lexicalFile)),
           Panel.comments => '',
         },
         comments: CommentsPanel(editor: editor, store: comments, author: 'You'),
@@ -351,7 +322,9 @@ class _EditorPageState extends State<EditorPage> {
     );
 
     return Scaffold(
-      appBar: const BrandAppBar(),
+      appBar: BrandAppBar(
+        actions: [SamplesMenu(current: _sample, onSelected: _load)],
+      ),
       body: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 1320),
@@ -360,7 +333,9 @@ class _EditorPageState extends State<EditorPage> {
               horizontal: width > 720 ? 24 : 12,
               vertical: 20,
             ),
-            child: wide
+            child: _sample == Sample.collab
+                ? const CollabDemo()
+                : wide
                 ? Row(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [

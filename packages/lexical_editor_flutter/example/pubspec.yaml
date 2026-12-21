@@ -9,10 +9,14 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  lexical_collab:
+    path: ../../lexical_collab
   lexical_editor_flutter:
     path: ../
   lexical_file:
     path: ../../lexical_file
+  lexical_html:
+    path: ../../lexical_html
   lexical_markdown:
     path: ../../lexical_markdown
 

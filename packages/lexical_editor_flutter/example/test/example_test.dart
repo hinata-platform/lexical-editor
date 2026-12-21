@@ -3,6 +3,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:lexical_editor_flutter/lexical_editor_flutter.dart';
 import 'package:lexical_editor_flutter_example/brand_header.dart';
 import 'package:lexical_editor_flutter_example/main.dart';
+import 'package:lexical_editor_flutter_example/samples.dart';
+import 'package:lexical_editor_flutter_example/side_panel.dart';
 
 /// The editor behind the mounted example page.
 LexicalEditor _editorOf(WidgetTester tester) =>
@@ -454,5 +456,95 @@ void main() {
     await tester.pump();
 
     expect(find.text('Enter some text…'), findsOneWidget);
+  });
+
+  group('samples', () {
+    for (final sample in Sample.values.where((s) => s != Sample.collab)) {
+      testWidgets('${sample.name} opens and shows its own tab', (tester) async {
+        await tester.pumpWidget(ExampleApp(sample: sample));
+        await tester.pump();
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+        final text = _editorOf(tester).read(() => $getRoot().getTextContent());
+        expect(text.trim(), isNotEmpty);
+        // Every sample round-trips through the wire format it is shown in.
+        final json = _editorOf(tester).toJsonString();
+        final reopened = createLexicalEditor();
+        reopened.setEditorState(reopened.parseEditorStateFromString(json));
+        expect(reopened.toJsonString(), json);
+        expect(find.text(sample.panel.label), findsOneWidget);
+      });
+    }
+
+    testWidgets('loading one from the menu is a step ⌘Z takes back', (
+      tester,
+    ) async {
+      await tester.pumpWidget(const ExampleApp());
+      await tester.pump();
+      final before = _editorOf(tester).toJsonString();
+
+      await tester.tap(find.text('Samples'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Tables'));
+      await tester.pump();
+      await tester.pump();
+      expect(
+        _editorOf(tester).read(() => $getRoot().getTextContent()),
+        contains('Release'),
+      );
+
+      _editorOf(tester).dispatchCommand(undoCommand, null);
+      await tester.pump();
+      expect(_editorOf(tester).toJsonString(), before);
+    });
+
+    testWidgets('the HTML tab shows the document as HTML', (tester) async {
+      await tester.pumpWidget(const ExampleApp(sample: Sample.html));
+      await tester.pump();
+      expect(find.textContaining('<blockquote'), findsOneWidget);
+      expect(find.textContaining('<a href="https://lexical.dev"'), findsOne);
+    });
+
+    testWidgets('?panel= picks the tab beside any sample', (tester) async {
+      await tester.pumpWidget(
+        const ExampleApp(sample: Sample.tables, panel: Panel.json),
+      );
+      await tester.pump();
+      expect(find.textContaining('"type": "table"'), findsOneWidget);
+    });
+
+    testWidgets('two editors in the collab sample stay in step', (
+      tester,
+    ) async {
+      await tester.pumpWidget(const ExampleApp(sample: Sample.collab));
+      await tester.pump();
+      final fields = tester
+          .widgetList<LexicalEditorField>(find.byType(LexicalEditorField))
+          .map((field) => field.editor)
+          .toList();
+      expect(fields, hasLength(2));
+      String text(LexicalEditor editor) =>
+          editor.read(() => $getRoot().getTextContent());
+      expect(text(fields[1]), text(fields[0]));
+
+      fields[0].update(() {
+        $getRoot().append(
+          $createParagraphNode()..append($createTextNode('from Mira')),
+        );
+      }, discrete: true);
+      await tester.pump();
+      expect(text(fields[1]), contains('from Mira'));
+
+      fields[1].update(() {
+        $getRoot().append(
+          $createParagraphNode()..append($createTextNode('from Jonas')),
+        );
+      }, discrete: true);
+      await tester.pump();
+      expect(text(fields[0]), contains('from Jonas'));
+      // Each side counts what it sent; neither is still at nothing.
+      expect(find.textContaining('updates sent'), findsNWidgets(2));
+      expect(find.text('0 updates sent'), findsNothing);
+    });
   });
 }

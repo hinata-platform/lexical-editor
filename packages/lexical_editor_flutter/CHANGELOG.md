@@ -8,6 +8,15 @@ node state kept through edits, text typed where the caret is placed takes
 its format, and CommonMark-conformant Markdown. See each package's
 changelog.
 
+In this package:
+
+* A list nested the way Lexical web nests it — the nested list in an item of
+  its own — is indented. It used to sit level with its parent list.
+* Table header cells are shaded and their text is bold, as on Lexical web,
+  and a cell's `backgroundColor` is painted.
+* The example has a Samples menu with one document per package, an HTML
+  tab, and two editors kept in step by `lexical_collab`.
+
 ## 1.11.2
 
 Requires `lexical_flutter` 1.11.2, which stops keys typed outside the editor on
