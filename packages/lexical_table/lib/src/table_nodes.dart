@@ -52,14 +52,22 @@ class TableNode extends ElementNode {
     _frozenRowCount = prev._frozenRowCount;
   }
 
-  /// Explicit column widths, or `null` when the table sizes itself.
+  /// Explicit column widths as written, or `null` when the table sizes
+  /// itself.
   ///
   /// `num`, not `int`: Lexical web writes the widths a column resize measured,
   /// and those are fractional more often than not.
-  List<num>? get colWidths {
+  List<num>? get columnWidths {
     final widths = getLatest<TableNode>()._colWidths;
     return widths == null ? null : List.unmodifiable(widths);
   }
+
+  /// Explicit column widths, rounded to whole pixels.
+  @Deprecated(
+    'Rounds the fractional widths Lexical web writes; use columnWidths. '
+    'Will be removed in 2.0.',
+  )
+  List<int>? get colWidths => columnWidths?.map((w) => w.round()).toList();
 
   /// Sets explicit column widths.
   TableNode setColWidths(List<num>? value) =>
@@ -137,9 +145,16 @@ class TableRowNode extends ElementNode {
     _height = prev._height;
   }
 
-  /// The explicit row height, or `null`. Fractional when Lexical web
-  /// measured it so.
-  num? get height => getLatest<TableRowNode>()._height;
+  /// The explicit row height as written, or `null`. Fractional when Lexical
+  /// web measured it so.
+  num? get rowHeight => getLatest<TableRowNode>()._height;
+
+  /// The explicit row height, rounded to whole pixels, or `null`.
+  @Deprecated(
+    'Rounds the fractional heights Lexical web writes; use rowHeight. '
+    'Will be removed in 2.0.',
+  )
+  int? get height => rowHeight?.round();
 
   /// Sets the explicit row height.
   TableRowNode setHeight(num? value) =>

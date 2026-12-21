@@ -214,4 +214,32 @@ void main() {
     expect(cell['width'], 120.5);
     expect(cell['verticalAlign'], 'middle');
   });
+
+  // The getters that existed before keep their types, so code written against
+  // 1.x still compiles; the exact values are under new names.
+  test('exact sizes are read through new getters, the old ones round', () {
+    final editor = LexicalEditor(nodes: tableNodes);
+    editor.update(() {
+      final table = $createTableNodeWithDimensions(1, 1)
+        ..setColWidths([120.5, 80]);
+      (table.getFirstChild()! as TableRowNode).setHeight(33.5);
+      $getRoot()
+        ..clear()
+        ..append(table);
+    }, discrete: true);
+    editor.read(() {
+      final table = $getRoot().getFirstChild()! as TableNode;
+      final row = table.getFirstChild()! as TableRowNode;
+      expect(table.columnWidths, [120.5, 80]);
+      expect(row.rowHeight, 33.5);
+      // ignore: deprecated_member_use_from_same_package
+      final rounded = table.colWidths;
+      // ignore: deprecated_member_use_from_same_package
+      final height = row.height;
+      expect(rounded, isA<List<int>>());
+      expect(rounded, [121, 80]);
+      expect(height, isA<int>());
+      expect(height, 34);
+    });
+  });
 }
