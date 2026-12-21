@@ -68,4 +68,54 @@ void main() {
       expect(url, 'https://x.de/A');
     });
   });
+
+  // Upstream: meta/lexical#9388
+  group('a decimal reference that names no character', () {
+    for (final (markdown, text) in [
+      ('a&#1114112;b', 'a\ufffdb'),
+      ('a&#9999999;b', 'a\ufffdb'),
+      ('a&#0;b', 'a\ufffdb'),
+      ('a&#55296;b', 'a\ufffdb'),
+      ('a&#12345678;b', 'a&#12345678;b'),
+      ('a&#1114111;b', 'a\u{10FFFF}b'),
+      ('a&#35;b', 'a#b'),
+    ]) {
+      test('reads "$markdown"', () => expect(_text(markdown), text));
+    }
+
+    test('in a link destination and title', () {
+      final link = _from('[x](https://example.com/&#9999999; "t&#1114112;")')
+          .read(() {
+            final node =
+                ($getRoot().getFirstChild()! as ElementNode).getFirstChild()!
+                    as LinkNode;
+            return (node.url, node.title);
+          });
+      expect(link, ('https://example.com/\ufffd', 't\ufffd'));
+    });
+  });
+
+  // Upstream: meta/lexical#9396
+  group('backslashes', () {
+    for (final (markdown, runs) in [
+      (r'`C:\$MFT`', [(r'C:\$MFT', 16)]),
+      (r'`C:\$MFT` and more', [(r'C:\$MFT', 16), (' and more', 0)]),
+      (r'**a\\\*b**', [(r'a\*b', 1)]),
+      (r'a\\\* **b**', [(r'a\* ', 0), ('b', 1)]),
+    ]) {
+      test('"$markdown" is unescaped once, and not in code', () {
+        final editor = _from(markdown);
+        expect(
+          editor.read(
+            () => ($getRoot().getFirstChild()! as ElementNode).children
+                .cast<TextNode>()
+                .map((node) => (node.getTextContent(), node.getFormat()))
+                .toList(),
+          ),
+          runs,
+        );
+        expect(_to(editor), markdown);
+      });
+    }
+  });
 }
