@@ -54,6 +54,18 @@ enum HistoryChangeType {
   deleteForward,
 }
 
+/// One state of one editor on the stacks.
+///
+/// A history can be shared by several editors — a nested editor joining its
+/// parent's — so every entry names the editor whose state it is, and an undo
+/// installs it there rather than in the editor the command reached.
+final class _Entry {
+  const _Entry(this.editor, this.state);
+
+  final LexicalEditor editor;
+  final EditorState state;
+}
+
 /// The undo and redo stacks.
 ///
 /// Because committed states are immutable and structurally shared, an undo
@@ -66,10 +78,17 @@ final class HistoryState {
   /// How many undo entries to retain. Older entries are dropped.
   final int maxDepth;
 
-  final List<EditorState> _undo = <EditorState>[];
-  final List<EditorState> _redo = <EditorState>[];
+  final List<_Entry> _undo = <_Entry>[];
+  final List<_Entry> _redo = <_Entry>[];
 
-  EditorState? _current;
+  _Entry? _current;
+
+  /// The last state each editor sharing this history committed.
+  ///
+  /// Read when an undo reaches an editor other than the current one: that
+  /// editor may be the one running the undo command, whose own state is
+  /// then an update in flight rather than what it shows.
+  final Expando<EditorState> _committed = Expando<EditorState>();
   HistoryChangeType _lastChangeType = HistoryChangeType.other;
   NodeKey? _lastChangeKey;
 
@@ -107,7 +126,8 @@ Unsubscribe registerHistory(
   void Function(HistoryState state)? onChange,
 }) {
   final history = state ?? HistoryState();
-  history._current = editor.editorState;
+  history._current = _Entry(editor, editor.editorState);
+  history._committed[editor] = editor.editorState;
   // Seeded from the state rather than left null, so registering announces
   // nothing. Dispatching a command opens an update, and every Flutter
   // integration registers from `initState` — which is inside a build, where a
@@ -132,30 +152,34 @@ Unsubscribe registerHistory(
 
   final subscriptions = <Unsubscribe>[
     editor.registerUpdateListener((update) {
-      final action = _decide(history, update);
+      final action = _decide(history, editor, update);
       switch (action) {
         case HistoryMergeAction.discard:
-          history._current = update.editorState;
         case HistoryMergeAction.merge:
-          history._current = update.editorState;
+          break;
         case HistoryMergeAction.push:
-          final current = history._current;
-          if (current != null) {
-            history._undo.add(current);
+          final undoEntry = _undoEntry(
+            editor,
+            update.previousEditorState,
+            history._current,
+          );
+          if (undoEntry != null) {
+            history._undo.add(undoEntry);
             if (history._undo.length > history.maxDepth) {
               history._undo.removeAt(0);
             }
           }
           history._redo.clear();
-          history._current = update.editorState;
       }
+      history._current = _Entry(editor, update.editorState);
+      history._committed[editor] = update.editorState;
       if (action != HistoryMergeAction.discard) notify();
     }),
     editor.registerCommand(undoCommand, (_) {
-      return _undo(editor, history, notify);
+      return _undo(history, notify);
     }, CommandPriority.editor),
     editor.registerCommand(redoCommand, (_) {
-      return _redo(editor, history, notify);
+      return _redo(history, notify);
     }, CommandPriority.editor),
     editor.registerCommand(clearHistoryCommand, (_) {
       history.clear();
@@ -173,35 +197,68 @@ Unsubscribe registerHistory(
   };
 }
 
-bool _undo(LexicalEditor editor, HistoryState history, void Function() notify) {
+/// The entry an update of [editor] pushes onto the undo stack.
+///
+/// [current] is the state to go back to — unless a shared history's current
+/// state belongs to another editor, which this update does not change:
+/// restoring that would undo nothing here. This editor's own state before
+/// the update is the one to keep then.
+_Entry? _undoEntry(
+  LexicalEditor editor,
+  EditorState previousState,
+  _Entry? current,
+) {
+  if (current == null) return null;
+  if (identical(current.editor, editor)) return current;
+  return _Entry(editor, previousState);
+}
+
+/// The entry that reverses [entry], for the opposite stack.
+///
+/// With one editor that is always the current entry. With a shared history
+/// the current entry may belong to an editor [entry] does not change, so the
+/// state about to be overwritten is the last one [entry]'s own editor
+/// committed.
+_Entry _inverseEntry(HistoryState history, _Entry entry) {
+  final current = history._current;
+  if (current != null && identical(current.editor, entry.editor)) {
+    return current;
+  }
+  final editor = entry.editor;
+  return _Entry(editor, history._committed[editor] ?? editor.editorState);
+}
+
+bool _undo(HistoryState history, void Function() notify) {
   if (history._undo.isEmpty) return false;
-  final current = history._current;
   final previous = history._undo.removeLast();
-  if (current != null) history._redo.add(current);
-  history
-    .._current = previous
-    .._lastChangeType = HistoryChangeType.other
-    .._lastChangeKey = null;
-  editor.setEditorState(previous, tags: {historicTag});
+  history._redo.add(_inverseEntry(history, previous));
+  _restore(history, previous);
   notify();
   return true;
 }
 
-bool _redo(LexicalEditor editor, HistoryState history, void Function() notify) {
+bool _redo(HistoryState history, void Function() notify) {
   if (history._redo.isEmpty) return false;
-  final current = history._current;
   final next = history._redo.removeLast();
-  if (current != null) history._undo.add(current);
-  history
-    .._current = next
-    .._lastChangeType = HistoryChangeType.other
-    .._lastChangeKey = null;
-  editor.setEditorState(next, tags: {historicTag});
+  history._undo.add(_inverseEntry(history, next));
+  _restore(history, next);
   notify();
   return true;
 }
 
-HistoryMergeAction _decide(HistoryState history, EditorUpdate update) {
+void _restore(HistoryState history, _Entry entry) {
+  history
+    .._current = entry
+    .._lastChangeType = HistoryChangeType.other
+    .._lastChangeKey = null;
+  entry.editor.setEditorState(entry.state, tags: {historicTag});
+}
+
+HistoryMergeAction _decide(
+  HistoryState history,
+  LexicalEditor editor,
+  EditorUpdate update,
+) {
   if (update.hasTag(historicTag)) return HistoryMergeAction.discard;
   // A collaborator's change is not a step this user took, so it must not
   // become one: pressing undo would otherwise step back over someone else's
@@ -221,7 +278,13 @@ HistoryMergeAction _decide(HistoryState history, EditorUpdate update) {
       .._lastChangeKey = null;
     return HistoryMergeAction.push;
   }
-  if (update.hasTag(historyMergeTag)) return HistoryMergeAction.merge;
+  // Folding a change into an entry of another editor sharing this history
+  // would leave nothing to undo it with.
+  final current = history._current;
+  final isSameEditor = current == null || identical(current.editor, editor);
+  if (update.hasTag(historyMergeTag) && isSameEditor) {
+    return HistoryMergeAction.merge;
+  }
   if (history._current == null) return HistoryMergeAction.push;
 
   // A commit that dirtied no node changed no character: the caret moved, and

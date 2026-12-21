@@ -94,8 +94,13 @@ abstract class LexicalNode {
     final latest = $getActiveEditorState().nodeMap[_key];
     if (latest == null) {
       throw LexicalStateError(
-        'Node $_key does not exist in the active editor state. Do not reuse '
-        'node references across editor.update() / editorState.read() calls.',
+        'Node does not exist in the active editor state (key $_key, type '
+        '$type). The reference was probably kept from another read or '
+        'update, for example in a closure, an event handler or widget state, '
+        'and the node has since been removed or is not part of this editor '
+        'state. Before using a node reference that may be stale, check '
+        r'node.isAttached or look the node up again with $getNodeByKey('
+        'node.key), inside the read or update where it is used.',
       );
     }
     if (latest is! T) {
@@ -115,16 +120,24 @@ abstract class LexicalNode {
   T getWritable<T extends LexicalNode>() {
     errorOnReadOnly();
     final editor = $getActiveEditor();
-    final state = $getActiveEditorState();
-    final latest = getLatest<T>();
-    if (editor.cloneNotNeeded.contains(_key)) {
-      internalMarkNodeAsDirty(latest);
-      return latest;
+    // A node already writable in this update is the node map's entry for
+    // its key; the cache hands it back without resolving it again.
+    final writable = editor.cloneNotNeeded[_key];
+    if (writable != null) {
+      if (writable is! T) {
+        throw LexicalStateError(
+          'Node $_key resolved to ${writable.runtimeType}, expected $T. This '
+          'usually means clone() returned the wrong subclass.',
+        );
+      }
+      internalMarkNodeAsDirty(writable);
+      return writable;
     }
+    final latest = getLatest<T>();
     final mutable = $cloneWithProperties<T>(latest);
-    editor.cloneNotNeeded.add(_key);
+    editor.cloneNotNeeded[_key] = mutable;
+    $getActiveEditorState().nodeMapInternal[_key] = mutable;
     internalMarkNodeAsDirty(mutable);
-    state.nodeMapInternal[_key] = mutable;
     return mutable;
   }
 
@@ -447,7 +460,6 @@ abstract class LexicalNode {
       return toReplace;
     }
     final parent = self.getParentOrThrow();
-    final prev = self.getPreviousSibling();
     // How many children the replacement already had: this node's children are
     // appended after them, so an element point that addressed child *k* here
     // addresses child *existing + k* there.
@@ -455,6 +467,9 @@ abstract class LexicalNode {
         ? toReplace.childrenSize
         : 0;
     $removeFromParent(toReplace);
+    // Read after detaching: when the replacement was this node's previous
+    // sibling, the node before this one is now whatever preceded it.
+    final prev = self.getPreviousSibling();
     if (prev == null) {
       parent.insertChildAtStart(toReplace);
     } else {
