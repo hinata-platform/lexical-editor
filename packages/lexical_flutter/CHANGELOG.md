@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.12.1
+
+* A tap on the right half of a token drawn by a `tokenBuilders` widget — a
+  mention shown as a chip, say — reports the token to
+  `LexicalInteraction.onTap` again. On Flutter 3.50 it reported the text after
+  it, so the tap did nothing.
+
 ## 1.12.0
 
 **Typing where you tap matches the text around it.** A tap, drag, arrow key

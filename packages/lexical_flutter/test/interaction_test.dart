@@ -110,15 +110,16 @@ Offset _centreOf(WidgetTester tester, String text) {
 Future<void> _pumpDocument(
   WidgetTester tester,
   LexicalEditor editor,
-  LexicalInteraction interaction,
-) => tester.pumpWidget(
+  LexicalInteraction interaction, {
+  LexicalTheme? theme,
+}) => tester.pumpWidget(
   wrap(
     SizedBox(
       width: 600,
       height: 300,
       child: LexicalDocument(
         editor: editor,
-        theme: testTheme,
+        theme: theme ?? testTheme,
         scrollable: false,
         interaction: interaction,
       ),
@@ -164,6 +165,48 @@ void main() {
     expect(taps.single.type, 'mention');
     expect(taps.single.json['mentionId'], 'u_1');
   });
+
+  // A token drawn by a builder is one placeholder in the laid-out text, and a
+  // point in its right half has a caret position *after* it. Reading the node
+  // from that position named the text behind the chip, so a tap on a mention
+  // shown as a widget did nothing. Both halves have to report the token.
+  for (final (label, dx) in const [('left', 0.25), ('right', 0.75)]) {
+    testWidgets('a tap on the $label half of a token widget reports it', (
+      tester,
+    ) async {
+      // Text after the token: the caret after it is then inside that text,
+      // which is what a point past the chip's middle used to resolve to.
+      final editor = _linked()
+        ..update(() {
+          final paragraph = $getRoot().getFirstChild()! as ElementNode;
+          paragraph.append($createTextNode(' danach'));
+        }, discrete: true);
+      final taps = <LexicalNodeHit>[];
+      await _pumpDocument(
+        tester,
+        editor,
+        LexicalInteraction(types: _types, onTap: taps.add),
+        theme: LexicalTheme(
+          baseTextStyle: testTheme.baseTextStyle,
+          tokenBuilders: {
+            'mention': (context, node, style) => Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              child: Text(node.getTextContent(), style: style),
+            ),
+          },
+        ),
+      );
+      await tester.pump();
+
+      final chip = tester.getRect(find.text('@Ada'));
+      await tester.tapAt(Offset(chip.left + chip.width * dx, chip.center.dy));
+      await tester.pump();
+
+      expect(taps, hasLength(1));
+      expect(taps.single.type, 'mention');
+      expect(taps.single.json['mentionId'], 'u_1');
+    });
+  }
 
   testWidgets('a tap on ordinary text reports nothing', (tester) async {
     final editor = _linked();
