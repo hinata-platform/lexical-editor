@@ -6,6 +6,8 @@
 // package grows. Adding a node type, a decorator or a command to any package
 // below is covered automatically; only adding a whole new *package* needs a
 // line here, which is the honest minimum.
+// material_ui and cupertino_ui need Flutter 3.47; this set supports 3.27.
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lexical_editor_flutter/lexical_editor_flutter.dart';

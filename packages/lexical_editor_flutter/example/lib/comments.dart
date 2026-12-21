@@ -9,6 +9,8 @@
 // the same size as one with none. It is also how the quoted text stays
 // correct: the sidebar asks the document what the mark covers *now*, so
 // editing the sentence updates the quote instead of stranding it.
+// material_ui and cupertino_ui need Flutter 3.47; this set supports 3.27.
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:lexical_editor_flutter/lexical_editor_flutter.dart';
 

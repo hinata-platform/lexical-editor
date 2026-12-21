@@ -3,6 +3,8 @@
 // It is the reason the demo is worth looking at rather than only typing in.
 // Every keystroke changes the markdown, the JSON, the HTML and the
 // `.lexical` file at the same time, so what the model is doing stays visible.
+// material_ui and cupertino_ui need Flutter 3.47; this set supports 3.27.
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 

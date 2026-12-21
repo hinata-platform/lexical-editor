@@ -4,6 +4,8 @@
 // ⌘Z brings back whatever was there before. On the web `?sample=tables`
 // opens the page on a sample, and `&panel=json` picks the tab beside it —
 // which is how the screenshots in the READMEs are taken.
+// material_ui and cupertino_ui need Flutter 3.47; this set supports 3.27.
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:lexical_editor_flutter/lexical_editor_flutter.dart';
 import 'package:lexical_html/lexical_html.dart';
