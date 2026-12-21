@@ -141,4 +141,65 @@ void main() {
       expect(shared.undoDepth, 2);
     });
   });
+
+  // Upstream: facebook/lexical#9053
+  group('a history shared across editors', () {
+    void setParagraphText(String text) {
+      $getRoot()
+        ..clear()
+        ..append($createParagraphNode()..append($createTextNode(text)));
+    }
+
+    String textOf(LexicalEditor editor) =>
+        editor.read(() => $getRoot().getTextContent());
+
+    test('undo and redo apply to the editor that changed', () {
+      final parent = LexicalEditor();
+      final nested = LexicalEditor();
+      // Content before registering, so the edits below are changes rather
+      // than initialization.
+      for (final editor in [parent, nested]) {
+        editor.update(() => setParagraphText('initial'), discrete: true);
+      }
+      final shared = HistoryState();
+      registerHistory(parent, state: shared);
+      registerHistory(nested, state: shared);
+
+      parent
+        ..update(() => setParagraphText('parent 1'), discrete: true)
+        ..update(() => setParagraphText('parent 2'), discrete: true);
+      nested.update(() => setParagraphText('nested 1'), discrete: true);
+      expect(shared.undoDepth, 3);
+
+      // The most recent change was made in the nested editor, so that is the
+      // editor the undo has to apply to.
+      nested.dispatchCommand(undoCommand, null);
+      expect(textOf(nested), 'initial');
+      expect(textOf(parent), 'parent 2');
+
+      // The next entries belong to the parent editor.
+      nested.dispatchCommand(undoCommand, null);
+      expect(textOf(nested), 'initial');
+      expect(textOf(parent), 'parent 1');
+      nested.dispatchCommand(undoCommand, null);
+      expect(textOf(nested), 'initial');
+      expect(textOf(parent), 'initial');
+      expect(shared.undoDepth, 0);
+
+      nested.dispatchCommand(redoCommand, null);
+      expect(textOf(parent), 'parent 1');
+      nested.dispatchCommand(redoCommand, null);
+      expect(textOf(nested), 'initial');
+      expect(textOf(parent), 'parent 2');
+      nested.dispatchCommand(redoCommand, null);
+      expect(textOf(nested), 'nested 1');
+      expect(textOf(parent), 'parent 2');
+      expect(shared.redoDepth, 0);
+
+      // Undoing the redo, from the editor that ran it, goes back again.
+      nested.dispatchCommand(undoCommand, null);
+      expect(textOf(nested), 'initial');
+      expect(textOf(parent), 'parent 2');
+    });
+  });
 }
