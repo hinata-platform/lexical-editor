@@ -32,35 +32,28 @@ void main() {
     expect(jsonFirstDifference(canonical, state.toJson()), isNull);
   });
 
-  test(
-    'the ids stay on their text, apart from the unmarked text, through an '
-    'edit',
-    // lexical_core merges adjacent text nodes whose node state differs, which
-    // upstream does not ($canSimpleTextNodesBeMerged compares the state), so
-    // the unmarked text joins the marked run and takes its ids.
-    skip: 'lexical_core merges text nodes whose node state differs',
-    () {
-      final editor = LexicalEditor(nodes: markNodes)
-        ..setEditorState(
-          LexicalEditor(nodes: markNodes).parseEditorState(canonical),
-        );
-      editor.update(() {
-        // Any edit of the paragraph: text after the unmarked run.
-        final paragraph = $getRoot().getFirstChild()! as ElementNode;
-        (paragraph.getLastChild()! as TextNode).setTextContent(' world!');
-      }, discrete: true);
-      expect(
-        editor.read(
-          () => [
-            for (final node in $getRoot().getAllTextNodes())
-              (
-                node.getTextContent(),
-                (node.state?['markIds'] as List?)?.join(','),
-              ),
-          ],
-        ),
-        [('hello', 'c1,c2'), (' world!', null)],
+  test('the ids stay on their text, apart from the unmarked text, through an '
+      'edit', () {
+    final editor = LexicalEditor(nodes: markNodes)
+      ..setEditorState(
+        LexicalEditor(nodes: markNodes).parseEditorState(canonical),
       );
-    },
-  );
+    editor.update(() {
+      // Any edit of the paragraph: text after the unmarked run.
+      final paragraph = $getRoot().getFirstChild()! as ElementNode;
+      (paragraph.getLastChild()! as TextNode).setTextContent(' world!');
+    }, discrete: true);
+    expect(
+      editor.read(
+        () => [
+          for (final node in $getRoot().getAllTextNodes())
+            (
+              node.getTextContent(),
+              (node.state?['markIds'] as List?)?.join(','),
+            ),
+        ],
+      ),
+      [('hello', 'c1,c2'), (' world!', null)],
+    );
+  });
 }

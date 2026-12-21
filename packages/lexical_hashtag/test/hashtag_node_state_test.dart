@@ -32,9 +32,6 @@ List<String> _runs(LexicalEditor editor) => editor.read(
 /// give the new parts the node state of the node it splits, as upstream's does
 /// (`$cloneNodeState` for every part). Until it does, a tag split out of
 /// longer text starts without it.
-const _needsSplitState =
-    'lexical_core splitText does not copy node state to the new parts';
-
 void main() {
   test('plain text keeps its node state when it becomes a hashtag', () {
     final editor = _editor();
@@ -47,21 +44,17 @@ void main() {
     expect(_runs(editor), ['hashtag:#tag[c1]']);
   });
 
-  test(
-    'plain text keeps its node state when a hashtag is split out of '
-    'it',
-    skip: _needsSplitState,
-    () {
-      final editor = _editor();
-      editor.update(() {
-        final text = $createTextNode('see #tag')..nodeState['note'] = 'c1';
-        $getRoot()
-          ..clear()
-          ..append($createParagraphNode()..append(text));
-      }, discrete: true);
-      expect(_runs(editor), ['text:see [c1]', 'hashtag:#tag[c1]']);
-    },
-  );
+  test('plain text keeps its node state when a hashtag is split out of '
+      'it', () {
+    final editor = _editor();
+    editor.update(() {
+      final text = $createTextNode('see #tag')..nodeState['note'] = 'c1';
+      $getRoot()
+        ..clear()
+        ..append($createParagraphNode()..append(text));
+    }, discrete: true);
+    expect(_runs(editor), ['text:see [c1]', 'hashtag:#tag[c1]']);
+  });
 
   test('a hashtag that stops matching keeps its node state as text', () {
     final editor = _editor();
@@ -82,26 +75,22 @@ void main() {
     expect(_runs(editor), ['text:tag[c1]']);
   });
 
-  test(
-    'a hashtag text is typed onto keeps its node state on both parts',
-    skip: _needsSplitState,
-    () {
-      final editor = _editor();
-      late NodeKey key;
-      editor.update(() {
-        final tag = $createHashtagNode('#tag')..nodeState['note'] = 'c1';
-        key = tag.key;
-        $getRoot()
-          ..clear()
-          ..append($createParagraphNode()..append(tag));
-      }, discrete: true);
+  test('a hashtag text is typed onto keeps its node state on both parts', () {
+    final editor = _editor();
+    late NodeKey key;
+    editor.update(() {
+      final tag = $createHashtagNode('#tag')..nodeState['note'] = 'c1';
+      key = tag.key;
+      $getRoot()
+        ..clear()
+        ..append($createParagraphNode()..append(tag));
+    }, discrete: true);
 
-      // Typing a space and a word onto its end: the tag is found again in the
-      // text it became, and the rest stays text.
-      editor.update(() {
-        ($getNodeByKey(key)! as TextNode).setTextContent('#tag more');
-      }, discrete: true);
-      expect(_runs(editor), ['hashtag:#tag[c1]', 'text: more[c1]']);
-    },
-  );
+    // Typing a space and a word onto its end: the tag is found again in the
+    // text it became, and the rest stays text.
+    editor.update(() {
+      ($getNodeByKey(key)! as TextNode).setTextContent('#tag more');
+    }, discrete: true);
+    expect(_runs(editor), ['hashtag:#tag[c1]', 'text: more[c1]']);
+  });
 }

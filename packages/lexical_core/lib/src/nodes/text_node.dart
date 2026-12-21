@@ -3,6 +3,8 @@ library;
 
 import 'package:meta/meta.dart';
 
+import '../json/json_equality.dart';
+import '../node_state.dart';
 import '../updates.dart';
 import 'lexical_node.dart';
 
@@ -272,7 +274,22 @@ class TextNode extends LexicalNode {
       getMode() == other.getMode() &&
       !isUnmergeable &&
       !other.isUnmergeable &&
-      type == other.type;
+      type == other.type &&
+      _sameState(
+        getLatest<TextNode>().state,
+        other.getLatest<TextNode>().state,
+      );
+
+  static bool _sameState(NodeState? a, NodeState? b) {
+    final aEmpty = a == null || a.isEmpty;
+    final bEmpty = b == null || b.isEmpty;
+    if (aEmpty || bEmpty) return aEmpty && bEmpty;
+    return jsonFirstDifference(
+          {'f': a.flat, 'n': a.nested},
+          {'f': b.flat, 'n': b.nested},
+        ) ==
+        null;
+  }
 
   /// Replaces [delCount] code units at [offset] with [newText].
   ///
@@ -325,7 +342,8 @@ class TextNode extends LexicalNode {
         ..formatInternal = writableSelf.formatInternal
         ..styleInternal = writableSelf.styleInternal
         ..modeInternal = writableSelf.modeInternal
-        ..detailInternal = writableSelf.detailInternal;
+        ..detailInternal = writableSelf.detailInternal
+        ..state = writableSelf.state?.copy();
       previous.insertAfter(node);
       result.add(node);
       previous = node;
