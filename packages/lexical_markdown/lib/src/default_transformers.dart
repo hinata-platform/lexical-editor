@@ -7,7 +7,7 @@ import 'package:lexical_link/lexical_link.dart';
 import 'package:lexical_list/lexical_list.dart';
 import 'package:lexical_rich_text/lexical_rich_text.dart';
 
-import 'import.dart' show unescapeMarkdown;
+import 'import.dart' show codeFenceStateKey, codeMetaStateKey, unescapeMarkdown;
 import 'transformers.dart';
 
 /// `# ` through `###### `.
@@ -128,7 +128,24 @@ final ElementTransformer codeTransformer = ElementTransformer(
   replace: (block, children, match) {},
   export: (node, exportChildren) {
     if (node is! CodeNode) return null;
-    return '```${node.language ?? ''}\n${node.getTextContent()}\n```';
+    // Upstream: meta/lexical#9055. The fence the block was read with, longer
+    // than any fence the code holds; the info string's tail after the
+    // language; and no blank line in an empty block.
+    final text = node.getTextContent();
+    var fence = (node.nodeState[codeFenceStateKey] as String?) ?? '```';
+    if (text.contains(fence)) {
+      final longest = RegExp('`{3,}')
+          .allMatches(text)
+          .map((run) => run.end - run.start)
+          .reduce((a, b) => a > b ? a : b);
+      fence = '`' * (longest + 1);
+    }
+    final language = node.language ?? '';
+    final meta = language.isEmpty
+        ? ''
+        : (node.nodeState[codeMetaStateKey] as String?) ?? '';
+    return '$fence$language${meta.isEmpty ? '' : ' $meta'}'
+        '${text.isEmpty ? '' : '\n$text'}\n$fence';
   },
 );
 

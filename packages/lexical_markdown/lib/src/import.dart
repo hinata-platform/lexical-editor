@@ -28,19 +28,12 @@ void $convertFromMarkdown(
   while (index < lines.length) {
     final line = lines[index];
 
-    final fence = _fenceStart(line);
-    if (fence != null) {
-      final body = <String>[];
-      index++;
-      while (index < lines.length && _fenceEnd(lines[index]) == null) {
-        body.add(lines[index]);
-        index++;
-      }
-      if (index < lines.length) index++;
-      root.append(
-        $createCodeNode(fence.isEmpty ? null : fence)
-          ..append($createTextNode(body.join('\n'))),
-      );
+    final fence = _fenceOpen.firstMatch(line);
+    // CommonMark: the info string of a backtick fence holds no backtick, so
+    // ```` ```a``` ```` is a code span in a paragraph, not a fence that would
+    // swallow the rest of the document.
+    if (fence != null && !fence.group(4)!.contains('`')) {
+      index = _appendCodeBlock(root, lines, index, fence);
       continue;
     }
 
@@ -70,13 +63,112 @@ List<LexicalNode> $parseMarkdownInline(
   MarkdownTransformers transformers = const MarkdownTransformers(),
 }) => _parseInline(markdown, 0, transformers);
 
-String? _fenceStart(String line) {
-  final match = RegExp(r'^```([a-zA-Z0-9_+-]*)\s*$').firstMatch(line.trim());
-  return match?.group(1);
+/// An opening code fence: its indentation, the run of backticks, the
+/// language (the first word of the info string) and whatever follows it.
+///
+/// Upstream's `CODE_START_REGEX`, with the language characters this port has
+/// always accepted (`c++`).
+final RegExp _fenceOpen = RegExp(r'^([ \t]*)(`{3,})([\w+-]+)?(.*)$');
+
+/// Reads the code block whose opening fence is `lines[start]`, appends it to
+/// [root] and returns the index of the first line after it.
+///
+/// Upstream: meta/lexical#9055. Only the first word of the info string is the
+/// language; the rest of it (```` ```js title="x" ````) is metadata, kept in
+/// the node's state so it goes back out, and never content. A fence closes
+/// only at a fence of at least its own length, so a block can show a shorter
+/// one. The fence's indentation is removed from each content line, as
+/// CommonMark asks.
+int _appendCodeBlock(
+  ElementNode root,
+  List<String> lines,
+  int start,
+  RegExpMatch open,
+) {
+  final indent = open.group(1)!.length;
+  final fence = open.group(2)!;
+  final language = open.group(3);
+  final rest = open.group(4)!;
+  final close = RegExp('^[ \\t]*`{${fence.length},}[ \\t]*\$');
+
+  var end = start + 1;
+  while (end < lines.length && !close.hasMatch(lines[end])) {
+    end++;
+  }
+  final closed = end < lines.length;
+
+  final body = [
+    for (var i = start + 1; i < end; i++) _stripIndent(lines[i], indent),
+  ];
+  // With a language, the rest of a closed fence's line is metadata. With
+  // none, or on a fence nothing closes, upstream keeps it as the first line
+  // of content, less the one space that separates it from the fence.
+  var meta = '';
+  final remainder = rest.startsWith(' ') || rest.startsWith('\t')
+      ? rest.substring(1)
+      : rest;
+  if (language != null && closed) {
+    meta = rest.trim();
+  } else if (remainder.trim().isNotEmpty) {
+    body.insert(0, remainder);
+  }
+
+  final code = $createCodeNode(language);
+  if (meta.isNotEmpty) code.nodeState[codeMetaStateKey] = meta;
+  if (fence != '```') code.nodeState[codeFenceStateKey] = fence;
+  code.appendAll(_rawTextNodes(body.join('\n')));
+  root.append(code);
+  return closed ? end + 1 : end;
 }
 
-String? _fenceEnd(String line) =>
-    RegExp(r'^```\s*$').hasMatch(line.trim()) ? '' : null;
+/// The node-state key under which upstream keeps the info string after a
+/// fence's language.
+const String codeMetaStateKey = 'mdCodeMeta';
+
+/// The node-state key under which upstream keeps a fence longer than three
+/// backticks.
+const String codeFenceStateKey = 'mdCodeFence';
+
+/// [line] with up to [indent] leading spaces or tabs removed.
+String _stripIndent(String line, int indent) {
+  var index = 0;
+  while (index < indent &&
+      index < line.length &&
+      (line[index] == ' ' || line[index] == '\t')) {
+    index++;
+  }
+  return line.substring(index);
+}
+
+/// [text] as the nodes a code block holds: a text node per run, a
+/// `LineBreakNode` per line feed and a `TabNode` per tab.
+///
+/// Upstream: meta/lexical#9911. It is the shape the editor itself writes in a
+/// code block, and the only one that keeps a line feed out of a text node.
+List<LexicalNode> _rawTextNodes(String text) {
+  final nodes = <LexicalNode>[];
+  final run = StringBuffer();
+  void flush() {
+    if (run.isEmpty) return;
+    nodes.add($createTextNode(run.toString()));
+    run.clear();
+  }
+
+  for (final unit in text.split('')) {
+    switch (unit) {
+      case '\n':
+        flush();
+        nodes.add($createLineBreakNode());
+      case '\t':
+        flush();
+        nodes.add($createTabNode());
+      default:
+        run.write(unit);
+    }
+  }
+  flush();
+  return nodes;
+}
 
 void _appendLine(
   ElementNode root,
