@@ -116,7 +116,7 @@ class _CompatBadge extends StatelessWidget {
       border: Border.all(color: BrandAppBar.accent.withValues(alpha: 0.42)),
     ),
     child: const Text(
-      'compatible with Lexical 0.48',
+      'compatible with Lexical 0.54',
       style: TextStyle(
         fontSize: 11,
         fontFamily: 'monospace',
