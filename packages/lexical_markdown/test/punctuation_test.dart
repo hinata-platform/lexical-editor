@@ -144,6 +144,42 @@ void main() {
     }
   });
 
+  // Upstream: meta/lexical#9414. The backslash is ASCII punctuation too.
+  group('a backslash beside a marker', () {
+    final imports = <(String, _Runs)>[
+      ('**a.**\\x', [('a.', _bold), ('\\x', 0)]),
+      ('\\\\_a_', [('\\', 0), ('a', _italic)]),
+      ('snake_case\\_x', [('snake_case_x', 0)]),
+      ('a_b_\\c', [('a_b_\\c', 0)]),
+      ('\\_a_', [('_a_', 0)]),
+      ('_a\\_', [('_a_', 0)]),
+    ];
+    for (final (markdown, runs) in imports) {
+      test('imports ${_show(markdown)}', () {
+        expect(_importRuns(markdown), runs);
+      });
+    }
+
+    test('**a.**\\x round-trips', () {
+      expect(_exportRuns(_importRuns('**a.**\\x')), '**a.**\\\\x');
+    });
+
+    // Escaping the first formatted character puts a backslash next to the
+    // opening marker, so the letter before it needs a character reference.
+    final exports = <(_Runs, String)>[
+      ([('a', 0), ('_x', _bold)], '&#97;**\\_x**'),
+      ([('a', 0), ('*x', _italic)], '&#97;*\\*x*'),
+      ([('a', 0), ('~x', _strike)], '&#97;~~\\~x~~'),
+      ([('a', 0), ('\\x', _bold)], '&#97;**\\\\x**'),
+    ];
+    for (final (runs, markdown) in exports) {
+      test('exports $runs as ${_show(markdown)} and reads it back', () {
+        expect(_exportRuns(runs), markdown);
+        expect(_importRuns(markdown), runs);
+      });
+    }
+  });
+
   // Upstream: meta/lexical#9420, meta/lexical#9988 — export stays linear.
   test('exports a long paragraph of one-character pieces', () {
     final runs = <(String, int)>[
