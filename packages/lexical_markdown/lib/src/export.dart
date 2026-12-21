@@ -49,67 +49,140 @@ String? _exportBlock(LexicalNode node, MarkdownTransformers transformers) {
 
 /// Renders an element's inline children.
 ///
-/// Formats are opened and closed in a **fixed order** rather than in the order
-/// the bits happen to appear. Markdown has no way to express crossing
-/// delimiters, so a stable order is what keeps `**_a_**` from coming back as
-/// `**_a**_`, which no parser accepts.
+/// Formats are opened in a **fixed order** rather than in the order the bits
+/// happen to appear, and closed innermost first. Markdown has no way to
+/// express crossing delimiters, so a stack is what keeps `**_a_**` from coming
+/// back as `**_a**_`, which no parser accepts.
+///
+/// Upstream: meta/lexical#9420. A marker stays open across the runs that
+/// share its format, so `**x*y*z**` is not written as `**x*****y*****z**`,
+/// which reads back as other text. A marker never sits beside whitespace —
+/// CommonMark only lets `**` open before and close after a non-space — so the
+/// space a format covers goes outside its markers, and a run that is only
+/// whitespace opens nothing.
 String _exportInline(ElementNode element, MarkdownTransformers transformers) {
   final buffer = StringBuffer();
-  var open = <TextFormatTransformer>[];
+  final open = <TextFormatTransformer>[];
 
-  void close() {
-    for (var i = open.length - 1; i >= 0; i--) {
-      buffer.write(open[i].tag);
+  /// Closes every marker from the top of the stack down to [index].
+  void closeFrom(int index) {
+    while (open.length > index) {
+      buffer.write(open.removeLast().tag);
     }
-    open = [];
   }
 
   for (final child in element.children) {
-    if (child is TextNode) {
-      // One delimiter per format: `**` and `__` both mean bold, and writing
-      // both would produce `**__x__**`.
-      final wanted = <TextFormatTransformer>[];
-      final seen = <TextFormat>{};
-      for (final transformer in transformers.textFormats) {
-        if (!child.hasFormat(transformer.format)) continue;
-        if (!seen.add(transformer.format)) continue;
-        wanted.add(transformer);
+    if (child is! TextNode) {
+      closeFrom(0);
+      final rendered = _exportInlineNode(child, transformers);
+      if (rendered != null) {
+        buffer.write(rendered);
+      } else if (child is LineBreakNode) {
+        buffer.write('\n');
+      } else if (child is ElementNode && child.isInline) {
+        buffer.write(_exportInline(child, transformers));
       }
-      // Close everything and reopen what this run needs, rather than trying
-      // to keep shared delimiters open across runs. Markdown cannot express
-      // crossing delimiters at all, and adjacent runs only survive
-      // normalization when their formats genuinely differ — so there is
-      // nothing to share.
-      close();
-      for (final transformer in wanted) {
-        buffer.write(transformer.tag);
-        open.add(transformer);
-      }
-      // A character that markdown would read as markup is written escaped, so
-      // that importing the result gives this text back and not a format. Code
-      // is the exception: inside backticks every character is itself.
-      final text = child.getTextContent();
-      buffer.write(
-        child.hasFormat(TextFormat.code)
-            ? text
-            : text.replaceAllMapped(_markup, (match) => '\\${match[0]}'),
-      );
       continue;
     }
 
-    close();
-    final rendered = _exportInlineNode(child, transformers);
-    if (rendered != null) {
-      buffer.write(rendered);
-    } else if (child is LineBreakNode) {
-      buffer.write('\n');
-    } else if (child is ElementNode && child.isInline) {
-      buffer.write(_exportInline(child, transformers));
+    final raw = child.getTextContent();
+    final isCode = child.hasFormat(TextFormat.code);
+    final holdsMarker = raw.trim().isNotEmpty;
+    // One delimiter per format: `**` and `__` both mean bold, and writing
+    // both would produce `**__x__**`. Code is written around the text as a
+    // span of its own, inside every other format.
+    final wanted = _markersOf(child, transformers, withCode: false);
+
+    // A marker that this run does not carry closes before it, and so does
+    // every marker opened after it.
+    final mismatch = open.indexWhere(
+      (marker) =>
+          !wanted.contains(marker) ||
+          (!holdsMarker && !_continues(child, marker.format)),
+    );
+    if (mismatch >= 0) closeFrom(mismatch);
+
+    final text = isCode
+        ? _codeSpan(raw, transformers)
+        : raw.replaceAllMapped(_markup, (match) => '\\${match[0]}');
+    if (!holdsMarker && !isCode) {
+      buffer.write(text);
+      continue;
     }
+
+    final body = isCode ? text : text.trim();
+    final leading = isCode ? '' : text.substring(0, text.indexOf(body));
+    final trailing = isCode ? '' : text.substring(leading.length + body.length);
+    buffer.write(leading);
+    if (holdsMarker) {
+      for (final marker in wanted) {
+        if (open.contains(marker)) continue;
+        buffer.write(marker.tag);
+        open.add(marker);
+      }
+    }
+    buffer.write(body);
+    // A marker this run carries closes here unless text after it, past any
+    // whitespace that carries it too, needs it open.
+    final ending = open.indexWhere(
+      (marker) => !_continues(child, marker.format),
+    );
+    if (ending >= 0) closeFrom(ending);
+    buffer.write(trailing);
   }
 
-  close();
+  closeFrom(0);
   return buffer.toString();
+}
+
+/// The markers [node] needs, one per format, in the order of [transformers].
+List<TextFormatTransformer> _markersOf(
+  TextNode node,
+  MarkdownTransformers transformers, {
+  required bool withCode,
+}) {
+  final markers = <TextFormatTransformer>[];
+  final seen = <TextFormat>{};
+  for (final transformer in transformers.textFormats) {
+    if (!withCode && transformer.format == TextFormat.code) continue;
+    if (!node.hasFormat(transformer.format)) continue;
+    if (!seen.add(transformer.format)) continue;
+    markers.add(transformer);
+  }
+  return markers;
+}
+
+/// Whether text after [node] in its element still carries [format] and can
+/// hold the marker, looking past whitespace-only runs that carry it too.
+///
+/// Mirrors upstream's `$continuesTag`: a marker cannot close on whitespace,
+/// so it either closes before the space or stays open across it to the text
+/// that needs it.
+bool _continues(TextNode node, TextFormat format) {
+  var next = node.getNextSibling();
+  while (next is TextNode && next.hasFormat(format)) {
+    final text = next.getTextContent();
+    if (text.trim().isNotEmpty) return true;
+    // Markdown import matches a marker within one line.
+    if (text.contains('\n')) return false;
+    next = next.getNextSibling();
+  }
+  return false;
+}
+
+/// [text] as a code span, delimited by the code transformer's tag.
+String _codeSpan(String text, MarkdownTransformers transformers) {
+  final tag = transformers.textFormats
+      .firstWhere(
+        (transformer) => transformer.format == TextFormat.code,
+        orElse: () => const TextFormatTransformer(
+          tag: '`',
+          format: TextFormat.code,
+          literal: true,
+        ),
+      )
+      .tag;
+  return '$tag$text$tag';
 }
 
 /// What text has to escape to come back as itself: the format delimiters and
