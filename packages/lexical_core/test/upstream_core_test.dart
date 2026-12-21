@@ -616,4 +616,57 @@ void main() {
       expect(calls, isEmpty);
     });
   });
+
+  // Upstream: facebook/lexical#9468. This port keeps a node's state in one
+  // map, decoded or set alike, so there is no second copy to leave behind;
+  // these pin that down through the block-style state.
+  group('node state imported from JSON', () {
+    const stored = {
+      'root': {
+        'children': [
+          {
+            'children': <Object?>[],
+            'direction': null,
+            'format': '',
+            'indent': 0,
+            'type': 'paragraph',
+            'version': 1,
+            'textFormat': 0,
+            'textStyle': '',
+            r'$': {'style': 'color: red', 'other': true},
+          },
+        ],
+        'direction': null,
+        'format': '',
+        'indent': 0,
+        'type': 'root',
+        'version': 1,
+      },
+    };
+
+    Object? exportedState(LexicalEditor editor) =>
+        ((editor.toJson()['root']! as Map)['children']! as List).first[r'$'];
+
+    test('a value that is set is the only copy of the key', () {
+      final editor = LexicalEditor();
+      editor
+        ..setEditorState(editor.parseEditorState(stored))
+        ..update(() {
+          final node = $getRoot().getFirstChild()!;
+          $setBlockStyle(node, 'color: blue');
+          expect($getBlockStyle(node), 'color: blue');
+        }, discrete: true);
+      expect(exportedState(editor), {'style': 'color: blue', 'other': true});
+    });
+
+    test('reading it does not change the JSON', () {
+      final editor = LexicalEditor();
+      editor
+        ..setEditorState(editor.parseEditorState(stored))
+        ..update(() {
+          expect($getBlockStyle($getRoot().getFirstChild()!), 'color: red');
+        }, discrete: true);
+      expect(exportedState(editor), {'style': 'color: red', 'other': true});
+    });
+  });
 }
