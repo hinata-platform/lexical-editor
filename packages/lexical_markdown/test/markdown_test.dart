@@ -230,7 +230,10 @@ void main() {
       ]);
     });
 
-    test('numbering counts holders, so a nested list does not restart it', () {
+    // Measured with real Lexical 0.54 ($convertFromMarkdownString, then
+    // $convertToMarkdownString): values [1, 2, 2], "2. zwei". The holder
+    // shows no number, so it does not use one up.
+    test('numbering skips holders, so a nested list does not restart it', () {
       final editor = _from('1. eins\n   1. eins-a\n1. zwei');
       final values = editor.read(
         () => ($getRoot().getFirstChild()! as ListNode).children
@@ -239,8 +242,8 @@ void main() {
             .toList(),
       );
 
-      expect(values, [1, 2, 3]);
-      expect(_to(editor), '1. eins\n  1. eins-a\n3. zwei');
+      expect(values, [1, 2, 2]);
+      expect(_to(editor), '1. eins\n  1. eins-a\n2. zwei');
     });
 
     test('three levels round-trip without losing a level', () {

@@ -270,4 +270,35 @@ void main() {
       expect(editor.read(() => _rootList().getTextContent()), '');
     });
   });
+
+  // Upstream updateChildrenListItemValue (0.48 and 0.54): an item that only
+  // holds a nested list takes the next value but does not use it up, so the
+  // item after it carries on from the item before it.
+  test('an item holding only a nested list does not use up a number', () {
+    final editor = _editor();
+    editor.update(() {
+      $getRoot()
+        ..clear()
+        ..append(
+          $createListNode(ListType.number)..appendAll([
+            $createListItemNode()..append($createTextNode('eins')),
+            $createListItemNode()..append(
+              $createListNode(ListType.number)
+                ..append($createListItemNode()..append($createTextNode('a'))),
+            ),
+            $createListItemNode()..append($createTextNode('zwei')),
+            $createListItemNode()..append($createTextNode('drei')),
+          ]),
+        );
+    }, discrete: true);
+    expect(
+      editor.read(
+        () => ($getRoot().getFirstChild()! as ListNode).children
+            .cast<ListItemNode>()
+            .map((item) => item.value)
+            .toList(),
+      ),
+      [1, 2, 2, 3],
+    );
+  });
 }

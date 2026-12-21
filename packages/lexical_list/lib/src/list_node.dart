@@ -121,7 +121,9 @@ void renumberItems(ListNode list) {
     if (child is ListItemNode) {
       if (child.value != value) child.setValue(value);
       if (!isCheckList && child.checked != null) child.setChecked(null);
-      value++;
+      // An item that only holds a nested list shows no number of its own,
+      // so it does not use one up — as upstream counts.
+      if (child.getFirstChild() is! ListNode) value++;
     }
   }
 }
