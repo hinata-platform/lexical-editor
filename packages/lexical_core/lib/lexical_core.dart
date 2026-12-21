@@ -149,7 +149,8 @@ export 'src/selection_style.dart'
         $ensureForwardRangeSelection,
         $forEachSelectedTextNode,
         $getSelectionStyleValueForProperty,
-        $patchStyleText;
+        $patchStyleText,
+        $updateSelectionFormatFromContent;
 export 'src/transforms.dart' show NodeTransform, maxTransformCycles;
 export 'src/updates.dart'
     show

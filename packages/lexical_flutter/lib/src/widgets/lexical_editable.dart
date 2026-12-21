@@ -1052,7 +1052,7 @@ class LexicalEditableState extends State<LexicalEditable> {
         );
         final hit = pointAt(box.localToGlobal(bounded));
         if (hit == null) return;
-        widget.editor.update(() {
+        _moveSelection(() {
           final selection = $getSelection();
           // Two fingers on the keyboard select rather than move, and the
           // platform extends that selection itself. Collapsing it here would
@@ -1072,11 +1072,27 @@ class LexicalEditableState extends State<LexicalEditable> {
     }
   }
 
+  /// Runs [move], a move of the selection the user asked for, as one update.
+  ///
+  /// The selection then takes the format and style of where it landed, so a
+  /// letter typed after a tap into bold text is bold too. Lexical does this
+  /// on every browser `selectionchange`; see
+  /// [$updateSelectionFormatFromContent].
+  void _moveSelection(void Function() move) {
+    widget.editor.update(() {
+      move();
+      final selection = $getSelection();
+      if (selection is RangeSelection) {
+        $updateSelectionFormatFromContent(selection);
+      }
+    });
+  }
+
   /// Moves the caret to [globalPosition]; false when nothing was there.
   bool _placeCaret(Offset globalPosition, {required bool extend}) {
     final hit = pointAt(globalPosition);
     if (hit == null) return false;
-    widget.editor.update(() {
+    _moveSelection(() {
       final selection = $getSelection();
       if (selection is RangeSelection) {
         selection.moveTo(
@@ -1105,7 +1121,7 @@ class LexicalEditableState extends State<LexicalEditable> {
   void extendSelectionTo(Offset globalPosition, {required bool movingStart}) {
     final hit = pointAt(globalPosition);
     if (hit == null) return;
-    widget.editor.update(() {
+    _moveSelection(() {
       final selection = $getSelection();
       if (selection is! RangeSelection) return;
       final (start, end) = selection.orderedPoints;
@@ -1182,7 +1198,7 @@ class LexicalEditableState extends State<LexicalEditable> {
 
   void _selectWordAt(Offset globalPosition) {
     _placeCaret(globalPosition, extend: false);
-    widget.editor.update(() {
+    _moveSelection(() {
       final selection = $getSelection();
       if (selection is RangeSelection) selection.selectWord();
     });
@@ -1224,7 +1240,7 @@ class LexicalEditableState extends State<LexicalEditable> {
     }
     final hit = pointAt(position);
     if (hit == null) return;
-    widget.editor.update(() {
+    _moveSelection(() {
       final selection = $getSelection();
       if (selection is! RangeSelection) return;
       selection
@@ -1508,7 +1524,7 @@ class LexicalEditableState extends State<LexicalEditable> {
     required SelectionUnit unit,
     required bool extend,
   }) {
-    widget.editor.update(() {
+    _moveSelection(() {
       final selection = $getSelection();
       if (selection is! RangeSelection) return;
       selection.moveCaret(backwards: backwards, unit: unit, extend: extend);
@@ -1577,7 +1593,7 @@ class LexicalEditableState extends State<LexicalEditable> {
   }
 
   void _moveToPoint(ResolvedPoint point, {required bool extend}) {
-    widget.editor.update(() {
+    _moveSelection(() {
       final selection = $getSelection();
       if (selection is! RangeSelection) return;
       selection.moveTo(point.key, point.offset, point.type, extend: extend);

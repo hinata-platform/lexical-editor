@@ -487,6 +487,9 @@ class LexicalInput implements DeltaTextInputClient {
         ..anchor.set(base.key, base.offset, base.type)
         ..focus.set(extent.key, extent.offset, extent.type)
         ..dirty = true;
+      // The user moved the selection, so it takes the format of where it
+      // landed, as Lexical's selectionchange handler does.
+      $updateSelectionFormatFromContent(current);
     }, tags: const {imeUpdateTag});
   }
 
