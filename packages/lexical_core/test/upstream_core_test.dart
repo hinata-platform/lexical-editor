@@ -36,6 +36,14 @@ TextNode _seedStaleTextNode(LexicalEditor editor) {
   return text;
 }
 
+class _CustomParagraphNode extends ParagraphNode {
+  @override
+  String get type => 'custom-paragraph';
+
+  @override
+  _CustomParagraphNode clone() => _CustomParagraphNode();
+}
+
 void main() {
   group('ElementNode.splice', () {
     // Upstream: facebook/lexical#8916
@@ -152,6 +160,67 @@ void main() {
         expect(text.isToken, isTrue);
         expect(text.isSimpleText, isFalse);
       });
+    });
+  });
+
+  // Upstream: facebook/lexical#9061, facebook/lexical#9090
+  group('importing JSON applies node replacements', () {
+    LexicalEditor replacingEditor() => LexicalEditor(
+      nodes: [
+        NodeSpec<_CustomParagraphNode>(
+          type: 'custom-paragraph',
+          create: _CustomParagraphNode.new,
+        ),
+      ],
+      replacements: [
+        NodeReplacement(
+          replacedType: 'paragraph',
+          replaceWith: (_) => _CustomParagraphNode(),
+        ),
+      ],
+    );
+
+    // A document whose paragraph uses the default type, as an older
+    // persisted document (or one produced without the replacement) would.
+    const json = {
+      'root': {
+        'children': [
+          {
+            'children': <Object?>[],
+            'direction': null,
+            'format': '',
+            'indent': 2,
+            'type': 'paragraph',
+            'version': 1,
+          },
+        ],
+        'direction': null,
+        'format': '',
+        'indent': 0,
+        'type': 'root',
+        'version': 1,
+      },
+    };
+
+    test('the replaced base type is built as its replacement', () {
+      final editor = replacingEditor();
+      editor.setEditorState(editor.parseEditorState(json));
+      editor.read(() {
+        final paragraph = $getRoot().getFirstChild();
+        expect(paragraph, isA<_CustomParagraphNode>());
+        expect(paragraph!.type, 'custom-paragraph');
+        // The replacement still receives the serialized fields.
+        expect((paragraph as ElementNode).getIndent(), 2);
+      });
+    });
+
+    test('the node the replacement discarded is not left in the state', () {
+      final editor = replacingEditor();
+      final state = editor.parseEditorState(json);
+      // The root and the one paragraph; nothing orphaned besides.
+      expect(state.nodeMap, hasLength(2));
+      editor.setEditorState(state);
+      editor.read(() => expect(assertTreeIntegrity($getRoot()), isTrue));
     });
   });
 }
