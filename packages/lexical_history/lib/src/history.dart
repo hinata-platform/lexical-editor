@@ -152,7 +152,7 @@ Unsubscribe registerHistory(
 
   final subscriptions = <Unsubscribe>[
     editor.registerUpdateListener((update) {
-      final action = _decide(history, update);
+      final action = _decide(history, editor, update);
       switch (action) {
         case HistoryMergeAction.discard:
         case HistoryMergeAction.merge:
@@ -254,7 +254,11 @@ void _restore(HistoryState history, _Entry entry) {
   entry.editor.setEditorState(entry.state, tags: {historicTag});
 }
 
-HistoryMergeAction _decide(HistoryState history, EditorUpdate update) {
+HistoryMergeAction _decide(
+  HistoryState history,
+  LexicalEditor editor,
+  EditorUpdate update,
+) {
   if (update.hasTag(historicTag)) return HistoryMergeAction.discard;
   // A collaborator's change is not a step this user took, so it must not
   // become one: pressing undo would otherwise step back over someone else's
@@ -274,7 +278,13 @@ HistoryMergeAction _decide(HistoryState history, EditorUpdate update) {
       .._lastChangeKey = null;
     return HistoryMergeAction.push;
   }
-  if (update.hasTag(historyMergeTag)) return HistoryMergeAction.merge;
+  // Folding a change into an entry of another editor sharing this history
+  // would leave nothing to undo it with.
+  final current = history._current;
+  final isSameEditor = current == null || identical(current.editor, editor);
+  if (update.hasTag(historyMergeTag) && isSameEditor) {
+    return HistoryMergeAction.merge;
+  }
   if (history._current == null) return HistoryMergeAction.push;
 
   // A commit that dirtied no node changed no character: the caret moved, and

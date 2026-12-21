@@ -153,6 +153,31 @@ void main() {
     String textOf(LexicalEditor editor) =>
         editor.read(() => $getRoot().getTextContent());
 
+    test('the merge tag does not fold a change into another editor\'s '
+        'entry', () {
+      final parent = LexicalEditor();
+      final nested = LexicalEditor();
+      for (final editor in [parent, nested]) {
+        editor.update(() => setParagraphText('initial'), discrete: true);
+      }
+      final shared = HistoryState();
+      registerHistory(parent, state: shared);
+      registerHistory(nested, state: shared);
+
+      parent.update(() => setParagraphText('parent 1'), discrete: true);
+      nested.update(
+        () => setParagraphText('nested 1'),
+        discrete: true,
+        tags: {historyMergeTag},
+      );
+
+      nested.dispatchCommand(undoCommand, null);
+      expect(textOf(nested), 'initial');
+      expect(textOf(parent), 'parent 1');
+      nested.dispatchCommand(undoCommand, null);
+      expect(textOf(parent), 'initial');
+    });
+
     test('undo and redo apply to the editor that changed', () {
       final parent = LexicalEditor();
       final nested = LexicalEditor();
