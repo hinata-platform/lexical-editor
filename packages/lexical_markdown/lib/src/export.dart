@@ -72,7 +72,11 @@ String _exportInline(ElementNode element, MarkdownTransformers transformers) {
     }
   }
 
-  for (final child in element.children) {
+  final children = element.children.toList();
+  final continues = _Continues(children);
+
+  for (var position = 0; position < children.length; position++) {
+    final child = children[position];
     if (child is! TextNode) {
       closeFrom(0);
       final rendered = _exportInlineNode(child, transformers);
@@ -102,7 +106,7 @@ String _exportInline(ElementNode element, MarkdownTransformers transformers) {
     final mismatch = open.indexWhere(
       (marker) =>
           !wanted.contains(marker) ||
-          (!holdsMarker && !_continues(child, marker.format)),
+          (!holdsMarker && !continues(position, marker.format)),
     );
     if (mismatch >= 0) closeFrom(mismatch);
 
@@ -133,7 +137,7 @@ String _exportInline(ElementNode element, MarkdownTransformers transformers) {
     // A marker this run carries closes here unless text after it, past any
     // whitespace that carries it too, needs it open.
     final ending = open.indexWhere(
-      (marker) => !_continues(child, marker.format),
+      (marker) => !continues(position, marker.format),
     );
     if (ending >= 0) closeFrom(ending);
     buffer.write(trailing);
@@ -160,22 +164,47 @@ List<TextFormatTransformer> _markersOf(
   return markers;
 }
 
-/// Whether text after [node] in its element still carries [format] and can
-/// hold the marker, looking past whitespace-only runs that carry it too.
+/// Whether text after the child at a position of its element still carries
+/// a format and can hold the marker, looking past whitespace-only runs that
+/// carry it too.
 ///
 /// Mirrors upstream's `$continuesTag`: a marker cannot close on whitespace,
 /// so it either closes before the space or stays open across it to the text
-/// that needs it.
-bool _continues(TextNode node, TextFormat format) {
-  var next = node.getNextSibling();
-  while (next is TextNode && next.hasFormat(format)) {
-    final text = next.getTextContent();
-    if (text.trim().isNotEmpty) return true;
-    // Markdown import matches a marker within one line.
-    if (text.contains('\n')) return false;
-    next = next.getNextSibling();
+/// that needs it. Each answer is remembered for every run walked to reach
+/// it, so a long stretch of whitespace runs is walked once (meta/lexical#9420
+/// keeps this linear).
+class _Continues {
+  _Continues(this.children);
+
+  final List<LexicalNode> children;
+  final Map<TextFormat, Map<int, bool>> _answers = {};
+
+  bool call(int position, TextFormat format) {
+    final known = _answers.putIfAbsent(format, () => {});
+    final walked = <int>[];
+    var result = false;
+    for (var index = position; ; index++) {
+      final remembered = known[index];
+      if (remembered != null) {
+        result = remembered;
+        break;
+      }
+      walked.add(index);
+      final next = index + 1 < children.length ? children[index + 1] : null;
+      if (next is! TextNode || !next.hasFormat(format)) break;
+      final text = next.getTextContent();
+      if (text.trim().isNotEmpty) {
+        result = true;
+        break;
+      }
+      // Markdown import matches a marker within one line.
+      if (text.contains('\n')) break;
+    }
+    for (final index in walked) {
+      known[index] = result;
+    }
+    return result;
   }
-  return false;
 }
 
 /// [text] as a code span.

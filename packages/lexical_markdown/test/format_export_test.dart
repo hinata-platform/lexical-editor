@@ -185,6 +185,30 @@ void main() {
       test(name, () => expect(_export(build), expected));
     }
 
+    // Upstream: meta/lexical#9420 keeps this linear.
+    test('a long stretch of formatted whitespace exports in linear time', () {
+      final editor = _editor();
+      editor.update(() {
+        $getRoot()
+          ..clear()
+          ..append(
+            $createParagraphNode()..appendAll([
+              _t('x', _bold),
+              for (var i = 0; i < 20000; i++)
+                _t(' ', i.isEven ? _bold : _bold | _italic),
+              _t('y', _bold),
+            ]),
+          );
+      }, discrete: true);
+      final stopwatch = Stopwatch()..start();
+      final markdown = _to(editor);
+      stopwatch.stop();
+      expect(markdown, '**x${' ' * 20000}y**');
+      // Walked again from every run, this took seconds; remembered, it takes
+      // milliseconds.
+      expect(stopwatch.elapsedMilliseconds, lessThan(1000));
+    });
+
     test('an italic space alone does not become a list item', () {
       // `*  *` on its own line is a bullet holding an asterisk.
       final markdown = _export(() => [_t('  ', _italic)]);
