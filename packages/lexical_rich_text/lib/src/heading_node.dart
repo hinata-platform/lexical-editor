@@ -88,9 +88,20 @@ class HeadingNode extends ElementNode {
     // Enter at the end of a heading starts body text; Enter inside it splits
     // the heading in two. Both match Lexical web, and the first is the one
     // people notice when it is wrong.
-    final next = isAtEnd ? $createParagraphNode() : $createHeadingNode(tag);
+    //
+    // The second half of a split heading is the same heading, so it keeps the
+    // alignment as well as the level.
+    final next = isAtEnd
+        ? $createParagraphNode()
+        : ($createHeadingNode(tag)..setFormat(getFormat()));
     next.setDirection(getDirection());
     insertAfter(next);
+    if (!isAtEnd && isEmpty) {
+      // Everything moved to the new heading, so the caret was at the start of
+      // this one: Enter there opens a paragraph above the heading rather than
+      // an empty heading, as on Lexical web.
+      replace($createParagraphNode(), includeChildren: true);
+    }
     return next;
   }
 

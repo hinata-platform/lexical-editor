@@ -131,11 +131,16 @@ void $patchStyleText(BaseSelection? selection, StylePatch patch) {
   if (selection == null) return;
   errorOnReadOnly();
 
+  // Shared with the collapsed branch: a derived patch reads the value its own
+  // previous application wrote, so patching the same empty block twice would
+  // apply it twice.
+  final patched = <NodeKey>{};
   if (selection is RangeSelection && selection.isCollapsed) {
     selection.patchStyle(patch);
     final anchorNode = selection.anchor.getNode();
     if (anchorNode is ElementNode && anchorNode.isEmpty) {
       anchorNode.patchStyle(patch);
+      patched.add(anchorNode.key);
     }
   }
 
@@ -145,7 +150,6 @@ void $patchStyleText(BaseSelection? selection, StylePatch patch) {
   );
 
   // Read after the splitting above, so the nodes are the ones that now exist.
-  final patched = <NodeKey>{};
   for (final node in selection.getNodes()) {
     if (node is! ElementNode || !node.canBeEmpty || !node.isEmpty) continue;
     if (!patched.add(node.key)) continue;

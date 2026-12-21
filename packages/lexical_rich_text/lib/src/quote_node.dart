@@ -77,8 +77,11 @@ class QuoteNode extends ElementNode {
     // what Lexical web does, and a document edited on both must behave the
     // same way on both. To continue a quote, press Shift-Enter, which is a
     // line break rather than a block split.
-    final paragraph = $createParagraphNode();
-    paragraph.setDirection(getDirection());
+    // The paragraph keeps the quote's alignment: Enter at the end of a
+    // centred quote carries on centred, as Lexical web does.
+    final paragraph = $createParagraphNode()
+      ..setDirection(getDirection())
+      ..setFormat(getFormat());
     insertAfter(paragraph);
     return paragraph;
   }
