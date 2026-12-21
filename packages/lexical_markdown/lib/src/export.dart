@@ -302,7 +302,7 @@ String _escapeBrackets(String text, TextNode node, ElementNode element) {
 /// What text has to escape to come back as itself: the format delimiters and
 /// the backslash upstream escapes, and an `&` that would start a numeric
 /// reference, which import decodes.
-final RegExp _markup = RegExp(r'[*_`~\\]|&(?=#\d{1,7};)');
+final RegExp _markup = RegExp(r'[*_`~\\]|&(?=#\d{1,7};|#[xX][\da-fA-F]{1,6};)');
 
 String? _exportInlineNode(LexicalNode node, MarkdownTransformers transformers) {
   String exportChildren(ElementNode element) =>

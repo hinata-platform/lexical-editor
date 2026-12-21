@@ -422,8 +422,8 @@ int _findClose(String text, String tag, int from) {
 }
 
 /// [text] with its markdown escapes resolved, by upstream's rule: a backslash
-/// before ASCII punctuation is that character, and `&#NN;` is the code point
-/// it names. `Hilfe \& FAQ` is the text `Hilfe & FAQ`; keeping the backslash
+/// before ASCII punctuation is that character, and `&#NN;` or `&#xHH;` is the
+/// code point it names. `Hilfe \& FAQ` is the text `Hilfe & FAQ`; keeping the backslash
 /// shows the reader markup that was never meant to be seen.
 ///
 /// Called on each run once its delimiters are matched, so an escaped `\*`
@@ -436,9 +436,12 @@ String unescapeMarkdown(String text) {
   return text.replaceAllMapped(_escapeOrReference, (match) {
     final escaped = match.group(1);
     if (escaped != null) return escaped;
-    final codePoint = int.parse(match.group(2)!);
-    // NUL and lone surrogates are not text; CommonMark asks for U+FFFD
-    // in their place.
+    final decimal = match.group(2);
+    final codePoint = decimal != null
+        ? int.parse(decimal)
+        : int.parse(match.group(3)!, radix: 16);
+    // NUL, lone surrogates and anything past U+10FFFF are not text;
+    // CommonMark asks for U+FFFD in their place.
     final invalid =
         codePoint == 0 ||
         codePoint > 0x10ffff ||
@@ -447,7 +450,12 @@ String unescapeMarkdown(String text) {
   });
 }
 
-final RegExp _escapeOrReference = RegExp(r'\\([!-/:-@[-`{-~])|&#(\d{1,7});');
+/// A backslash escape, or a decimal or hexadecimal character reference.
+///
+/// Upstream: meta/lexical#9481 reads both kinds of reference in one pass.
+final RegExp _escapeOrReference = RegExp(
+  r'\\([!-/:-@[-`{-~])|&#(?:(\d{1,7})|[xX]([\da-fA-F]{1,6}));',
+);
 
 TextNode _text(String text, int format) {
   // A code span is the characters between the backticks, escapes included —
