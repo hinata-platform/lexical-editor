@@ -141,6 +141,15 @@ class _CountingTextNode extends TextNode {
   }
 }
 
+/// A plain block element for structural tests.
+class _TestElementNode extends ElementNode {
+  @override
+  String get type => 'test-element';
+
+  @override
+  _TestElementNode clone() => _TestElementNode();
+}
+
 void main() {
   group('ElementNode.splice', () {
     // Upstream: facebook/lexical#8916
@@ -667,6 +676,62 @@ void main() {
           expect($getBlockStyle($getRoot().getFirstChild()!), 'color: red');
         }, discrete: true);
       expect(exportedState(editor), {'style': 'color: red', 'other': true});
+    });
+  });
+
+  // Upstream: facebook/lexical#9264
+  group('garbage collection', () {
+    LexicalEditor gcEditor() => LexicalEditor(
+      nodes: [
+        NodeSpec<_TestElementNode>(
+          type: 'test-element',
+          create: _TestElementNode.new,
+        ),
+      ],
+    );
+
+    for (final parentFirst in [false, true]) {
+      test('collects newly created dirty subtrees, parent created first: '
+          '$parentFirst', () {
+        final editor = gcEditor();
+        editor.update(() {
+          final first = _TestElementNode();
+          final second = _TestElementNode();
+          final parent = parentFirst ? first : second;
+          final child = parentFirst ? second : first;
+          $getRoot().append(
+            parent..append(
+              child..append(
+                $createParagraphNode()..append($createTextNode('temporary')),
+              ),
+            ),
+          );
+          parent.remove();
+        }, discrete: true);
+        expect(editor.editorState.nodeMap.keys, [NodeKey.root]);
+      });
+    }
+
+    test('collects the untouched children of a removed element whose dirty '
+        'first child was collected before it', () {
+      final editor = gcEditor();
+      editor.update(() {
+        $getRoot().append(
+          $createParagraphNode()..appendAll([
+            for (final text in ['a', 'b', 'c'])
+              $createTextNode(text)..setDetail(TextDetail.unmergeable.bit),
+          ]),
+        );
+      }, discrete: true);
+      editor.update(() {
+        // Created before the paragraph is marked dirty, so the sweep reaches
+        // it first and removes it while the paragraph still points at it.
+        final element = _TestElementNode();
+        ($getRoot().getFirstChild()! as ElementNode)
+          ..insertChildAtStart(element)
+          ..remove();
+      }, discrete: true);
+      expect(editor.editorState.nodeMap.keys, [NodeKey.root]);
     });
   });
 }

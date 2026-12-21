@@ -20,6 +20,11 @@ import 'nodes/lexical_node.dart';
 /// Drops nodes that became unreachable from the root during this update.
 ///
 /// Must run inside the update context, while [pending] is the active state.
+///
+/// Nothing leaves the node map until every dirty node has been visited. A
+/// detached element's children are found by walking its sibling chain
+/// through the map, so removing a node early cuts that chain: the siblings
+/// after it would never be reached and would stay in every later state.
 @internal
 void garbageCollectDetachedNodes(
   EditorState previous,
@@ -29,28 +34,43 @@ void garbageCollectDetachedNodes(
 ) {
   final previousMap = previous.nodeMap;
   final map = pending.nodeMapInternal;
+  final toDelete = <NodeKey>[];
 
   for (final key in dirtyElements.keys.toList()) {
     final node = map[key];
     if (node == null || node.isAttached) continue;
     if (node is ElementNode) {
-      _collectSubtree(node, map, previousMap, dirtyLeaves, dirtyElements);
+      _collectSubtree(
+        node,
+        map,
+        previousMap,
+        dirtyLeaves,
+        dirtyElements,
+        toDelete,
+      );
     }
     // A node created and dereferenced within the same update never existed
     // for a listener, so it should not be reported as dirty either.
     if (!previousMap.containsKey(key)) dirtyElements.remove(key);
-    map.remove(key);
+    toDelete.add(key);
   }
 
   for (final key in dirtyLeaves.toList()) {
     final node = map[key];
     if (node == null || node.isAttached) continue;
     if (!previousMap.containsKey(key)) dirtyLeaves.remove(key);
+    toDelete.add(key);
+  }
+
+  for (final key in toDelete) {
     map.remove(key);
   }
 }
 
-/// Removes every descendant of a detached element.
+/// Queues every descendant of a detached element for removal.
+///
+/// A dirty element below it is left to its own visit in the sweep, which
+/// reaches every dirty element, so no subtree is walked twice.
 ///
 /// Iterative rather than recursive: a detached subtree can be arbitrarily
 /// deep, and the sweep must not be the thing that overflows the stack.
@@ -60,6 +80,7 @@ void _collectSubtree(
   Map<NodeKey, LexicalNode> previousMap,
   Set<NodeKey> dirtyLeaves,
   Map<NodeKey, bool> dirtyElements,
+  List<NodeKey> toDelete,
 ) {
   final queue = <NodeKey>[];
   _enqueueChildren(root, map, queue);
@@ -69,12 +90,12 @@ void _collectSubtree(
     final node = map[key];
     if (node == null) continue;
     if (node is ElementNode) {
+      if (dirtyElements.containsKey(key)) continue;
       _enqueueChildren(node, map, queue);
-      if (!previousMap.containsKey(key)) dirtyElements.remove(key);
     } else if (!previousMap.containsKey(key)) {
       dirtyLeaves.remove(key);
     }
-    map.remove(key);
+    toDelete.add(key);
   }
 }
 
