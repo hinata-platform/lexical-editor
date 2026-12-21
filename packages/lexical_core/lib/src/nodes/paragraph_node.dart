@@ -32,6 +32,17 @@ class ParagraphNode extends ElementNode {
   ParagraphNode clone() => ParagraphNode();
 
   @override
+  ElementNode insertNewAfter({required bool isAtEnd}) {
+    // Enter carries the alignment and direction on to the next line, as
+    // Lexical's ParagraphNode.insertNewAfter does.
+    final paragraph = $createParagraphNode()
+      ..setDirection(getDirection())
+      ..setFormat(getFormat());
+    insertAfter(paragraph);
+    return paragraph;
+  }
+
+  @override
   bool collapseAtStart() {
     // A blank first line is the one thing backspace can do something about
     // when there is nothing before it: remove the line and move on to the
