@@ -431,6 +431,23 @@ void main() {
       ]);
     });
 
+    test('a label that is formatted as a whole keeps its format', () {
+      // Upstream: meta/lexical#9420 round-trips `**a [b](u)**`, which exports
+      // as `**a** [**b**](u)`. Reading that back has to give the bold label
+      // back, or the export is not stable.
+      final editor = _from('[**b**](u)');
+      final runs = editor.read(() {
+        final link =
+            ($getRoot().getFirstChild()! as ElementNode).getFirstChild()!
+                as LinkNode;
+        return link.children
+            .cast<TextNode>()
+            .map((node) => (node.getTextContent(), node.getFormat()))
+            .toList();
+      });
+      expect(runs, [('b', TextFormat.bold.bit)]);
+    });
+
     test('a label and a destination resolve their escapes', () {
       final editor = _from(r'[Hilfe \& FAQ](https://x.de/a\_b)');
       final (url, label) = editor.read(() {

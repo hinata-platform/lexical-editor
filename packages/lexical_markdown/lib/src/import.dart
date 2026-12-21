@@ -340,8 +340,14 @@ void _parseContentOf(
     // Nothing in it was markdown: keep the node the rule made, with its escapes
     // resolved, rather than swapping it for an identical one.
     if (parsed.length == 1 && parsed.single is TextNode) {
-      final plain = parsed.single.getTextContent();
+      final single = parsed.single as TextNode;
+      final plain = single.getTextContent();
       if (plain != text) child.setTextContent(plain);
+      // A label that is formatted as a whole, `[**b**](u)`, parses to one
+      // node too, and its format is the part that changed.
+      if (single.getFormat() != child.getFormat()) {
+        child.setFormat(single.getFormat());
+      }
       continue;
     }
 
