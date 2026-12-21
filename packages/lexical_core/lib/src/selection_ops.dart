@@ -408,6 +408,15 @@ extension RangeSelectionEditing on RangeSelection {
   void insertText(String text) {
     errorOnReadOnly();
     final (start, end) = orderedPoints;
+    if (text.isNotEmpty && !isCollapsed) {
+      // Typing over a range keeps the look of what it replaces: the format and
+      // style of the first selected run, whichever way the range was dragged.
+      final first = _firstCoveredRun(start, end);
+      if (first != null) {
+        format = first.getFormat();
+        style = first.getStyle();
+      }
+    }
     final caret = _deleteBetween(
       Point(start.key, start.offset, start.type),
       Point(end.key, end.offset, end.type),
@@ -869,6 +878,31 @@ Point _canonicalPoint(Point point, {required bool before}) {
     );
   }
   return current;
+}
+
+/// The first text node that the range from [start] to [end] covers at least
+/// one character of, or `null` when it covers none.
+///
+/// A range that starts at the very end of a run does not cover that run. The
+/// input path resolves the join between two runs to the end of the left one,
+/// so a replacement of the right one arrives starting there; its format is the
+/// one being replaced.
+TextNode? _firstCoveredRun(Point start, Point end) {
+  final startNode = start.getNode();
+  final endNode = end.getNode();
+  if (startNode == null || endNode == null) return null;
+  for (final node in _leavesBetween(startNode, endNode)) {
+    if (node is! TextNode) continue;
+    final size = node.getTextContentSize();
+    final from = node.key == start.key && start.type == PointType.text
+        ? start.offset
+        : 0;
+    final to = node.key == end.key && end.type == PointType.text
+        ? end.offset
+        : size;
+    if (to > from) return node;
+  }
+  return null;
 }
 
 /// Every leaf from [start] to [end] inclusive, in document order.
