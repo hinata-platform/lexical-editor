@@ -51,7 +51,7 @@ them unconditionally, so omitting them fails a strict fixed-point comparison.
 `AutoLinkNode` adds `isUnlinked`, recording that the user dismissed an
 automatic link so it is not recreated.
 
-Wire-compatible with `@lexical/link` 0.48.x.
+Wire-compatible with `@lexical/link` 0.48 to 0.54.
 
 ## Making a link
 

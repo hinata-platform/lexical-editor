@@ -27,7 +27,7 @@ annotations are represented by **nesting** marks rather than by letting one
 node belong to two ranges — which is why `ids` is a list: the innermost mark
 of an overlap carries every identifier that covers it.
 
-Wire-compatible with `@lexical/mark` 0.48.x.
+Wire-compatible with `@lexical/mark` 0.48 to 0.54.
 
 ## Commenting a selection
 

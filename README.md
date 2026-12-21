@@ -8,7 +8,7 @@ A native Dart/Flutter reimplementation of [Lexical](https://lexical.dev),
 Meta's extensible text-editor framework. Documents authored on Lexical web
 open losslessly in Flutter and go back unchanged.
 
-> Compatible with **Lexical 0.48.x**. This project is not affiliated with or
+> Compatible with **Lexical 0.48 to 0.54**. This project is not affiliated with or
 > endorsed by Meta Platforms, Inc. See [NOTICE](NOTICE).
 
 **[▶ Live demo](https://hinata.ahmadre.com/lexical-editor/)** — the
@@ -67,8 +67,11 @@ LexicalEditorField(
 )
 ```
 
-Every node type in the fixture corpus is implemented: all 20 canonical
-documents from Lexical 0.48 round-trip as a fixed point. The suite lives in
+Every node type in the fixture corpus is implemented: all 28 canonical
+documents round-trip as a fixed point, and so do 4,085 documents sampled
+from the node schemas of Lexical 0.54, in both the full JSON and the compact
+form Lexical writes since 0.51. Lexical 0.48 and 0.54 write the same full
+JSON for every one of them. The suite lives in
 [`lexical_conformance`](packages/lexical_conformance), which is test-only —
 consumers depend on the feature packages they actually need.
 

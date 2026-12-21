@@ -3,7 +3,7 @@
 # lexical_core
 
 Pure-Dart editor state model, wire-compatible with
-[Lexical](https://lexical.dev) 0.48.x. No Flutter dependency — it runs under
+[Lexical](https://lexical.dev) 0.48 to 0.54. No Flutter dependency — it runs under
 `dart test` and on the server just as well as in an app.
 
 This is the engine, not the editor. Rendering, input and selection live in

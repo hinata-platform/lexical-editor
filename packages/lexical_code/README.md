@@ -68,7 +68,7 @@ Highlighting leaves a block whose language it does not know exactly as it
 found it, for the same reason: another client may have classified it for a
 language this build has never heard of.
 
-Wire-compatible with `@lexical/code` 0.48.x.
+Wire-compatible with `@lexical/code` 0.48 to 0.54.
 
 ## Licence
 

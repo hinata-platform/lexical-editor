@@ -10,7 +10,8 @@ import 'lexical_node.dart';
 
 /// A single text format, as a bit in a text node's format mask.
 ///
-/// Values are fixed by the wire format and verified against lexical 0.48.
+/// Values are fixed by the wire format and verified against Lexical 0.48 and
+/// 0.54.
 /// Do not allocate new flags above bit 30: bitwise operations compile to
 /// 32-bit semantics under dart2js, and the format field is plain JSON.
 enum TextFormat {

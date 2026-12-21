@@ -2,8 +2,8 @@
 ///
 /// This library is the engine: an immutable, double-buffered document state
 /// built from a node map and sibling pointers, a per-editor node registry,
-/// and JSON import/export that is wire-compatible with Lexical 0.48. It has
-/// **no Flutter dependency** and runs under `dart test`.
+/// and JSON import/export that is wire-compatible with Lexical 0.48 to 0.54.
+/// It has **no Flutter dependency** and runs under `dart test`.
 ///
 /// Rendering, input and selection live in `lexical_flutter`; feature node
 /// types live in their own packages. Keeping the model free of the widget
