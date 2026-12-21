@@ -66,11 +66,11 @@ Unsubscribe registerHashtag(
       ];
       final parts = offsets.isEmpty ? [node] : node.splitText(offsets);
       final target = hit.start > 0 ? parts[1] : parts.first;
-      target.replace(
-        $createHashtagNode(target.getTextContent())
-          ..setFormat(target.getFormat())
-          ..setStyle(target.getStyle()),
-      );
+      final hashtag = $createHashtagNode(target.getTextContent())
+        ..setFormat(target.getFormat())
+        ..setStyle(target.getStyle());
+      _copyNodeState(target, hashtag);
+      target.replace(hashtag);
     }),
     editor.registerNodeTransform('hashtag', (node) {
       if (node is! HashtagNode) return;
@@ -81,11 +81,11 @@ Unsubscribe registerHashtag(
       // No longer one — the `#` was deleted, or ordinary text was typed onto
       // the end. It goes back to being text, and the transform above picks
       // the tag out again if one is still in there.
-      node.replace(
-        $createTextNode(text)
-          ..setFormat(node.getFormat())
-          ..setStyle(node.getStyle()),
-      );
+      final plain = $createTextNode(text)
+        ..setFormat(node.getFormat())
+        ..setStyle(node.getStyle());
+      _copyNodeState(node, plain);
+      node.replace(plain);
     }),
   ];
 
@@ -94,4 +94,19 @@ Unsubscribe registerHashtag(
       unsubscribe();
     }
   };
+}
+
+/// Gives [to] the node state of [from] — comment ids, a suggestion's members,
+/// whatever a collaborator stored on the text — for every key [to] does not
+/// hold already, as upstream's text entities do.
+void _copyNodeState(LexicalNode from, LexicalNode to) {
+  final source = from.state;
+  if (source == null || source.isEmpty) return;
+  final target = to.getWritable<LexicalNode>().nodeState;
+  for (final MapEntry(:key, :value) in source.flat.entries) {
+    if (!target.flat.containsKey(key)) target.setFlat(key, value);
+  }
+  for (final MapEntry(:key, :value) in source.nested.entries) {
+    if (!target.nested.containsKey(key)) target[key] = value;
+  }
 }
