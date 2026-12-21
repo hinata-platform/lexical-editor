@@ -207,8 +207,9 @@ const int _maxContentDepth = 2;
 ///
 /// [contentDepth] counts only the recursion through
 /// [TextMatchTransformer.parsesInlineContent] — the ordinary recursion into a
-/// delimiter's body or the rest of the line is unbounded on purpose, because it
-/// always consumes input and therefore always terminates.
+/// delimiter's body is unbounded on purpose, because it always consumes input
+/// and therefore always terminates. The rest of the line after a hit is a
+/// loop, not a call, so the stack grows with nesting, not with line length.
 ///
 /// [before] and [after] are the characters around [text] in the line it was
 /// cut from, empty at the edge of the line. Whether a delimiter run opens or
@@ -221,138 +222,167 @@ List<LexicalNode> _parseInline(
   String before = '',
   String after = '',
 }) {
-  if (text.isEmpty) return const [];
-
-  var earliest = text.length;
-  TextFormatTransformer? formatHit;
-  // Where the content of the format hit starts and ends, and where the text
-  // after its closing delimiter starts.
-  var innerStart = -1;
-  var innerEnd = -1;
-  var afterEnd = -1;
-  TextMatchTransformer? matchHit;
-  RegExpMatch? matchResult;
-
+  final result = <LexicalNode>[];
+  // The rest of the line after a hit is parsed by the next turn of this loop
+  // rather than by a call of its own, so a long line costs no stack.
+  //
   // Code spans bind tighter than anything else inline: a `*` inside one is
-  // an asterisk, and cannot close the emphasis it sits in.
-  final spans = transformers.textFormats.any(_isCodeSpanRule)
+  // an asterisk, and cannot close the emphasis it sits in. They are found
+  // once for the line; `spanBase` is where the text still to parse starts in
+  // the text they were found in.
+  var spans = transformers.textFormats.any(_isCodeSpanRule)
       ? _scanCodeSpans(text)
       : const <_CodeSpan>[];
-  bool inSpan(int index) =>
-      spans.any((span) => index >= span.start && index < span.end);
+  var spanBase = 0;
+  var firstSpan = 0;
 
-  for (final transformer in transformers.textMatches) {
-    final match = _firstUnescapedMatch(transformer.regExp, text);
-    if (match == null || match.start >= earliest) continue;
-    earliest = match.start;
-    matchHit = transformer;
-    matchResult = match;
-    formatHit = null;
+  /// The span that holds [at], a position in the text the spans were found
+  /// in, or -1.
+  int spanAt(int at) {
+    var low = firstSpan;
+    var high = spans.length - 1;
+    var found = -1;
+    while (low <= high) {
+      final middle = (low + high) >> 1;
+      if (spans[middle].start <= at) {
+        found = middle;
+        low = middle + 1;
+      } else {
+        high = middle - 1;
+      }
+    }
+    return found >= 0 && at < spans[found].end ? found : -1;
   }
 
-  for (final transformer in transformers.textFormats) {
-    if ((format & transformer.format.bit) != 0) continue;
-    if (_isCodeSpanRule(transformer)) {
-      if (spans.isEmpty || spans.first.start >= earliest) continue;
-      final span = spans.first;
-      earliest = span.start;
+  bool inSpan(int index) => spanAt(index + spanBase) >= 0;
+
+  /// Moves past the first [cut] characters of `text`.
+  void advance(int cut) {
+    final at = spanBase + cut;
+    final holder = spanAt(at);
+    text = text.substring(cut);
+    if (holder >= 0 && spans[holder].start < at) {
+      // A rule took text out of the middle of a span: the backticks after
+      // it pair up anew.
+      spans = _scanCodeSpans(text);
+      spanBase = 0;
+      firstSpan = 0;
+    } else {
+      spanBase = at;
+      while (firstSpan < spans.length && spans[firstSpan].start < spanBase) {
+        firstSpan++;
+      }
+    }
+  }
+
+  while (text.isNotEmpty) {
+    var earliest = text.length;
+    TextFormatTransformer? formatHit;
+    // Where the content of the format hit starts and ends, and where the text
+    // after its closing delimiter starts.
+    var innerStart = -1;
+    var innerEnd = -1;
+    var afterEnd = -1;
+    TextMatchTransformer? matchHit;
+    RegExpMatch? matchResult;
+
+    for (final transformer in transformers.textMatches) {
+      final match = _firstUnescapedMatch(transformer.regExp, text);
+      if (match == null || match.start >= earliest) continue;
+      earliest = match.start;
+      matchHit = transformer;
+      matchResult = match;
+      formatHit = null;
+    }
+
+    for (final transformer in transformers.textFormats) {
+      if ((format & transformer.format.bit) != 0) continue;
+      if (_isCodeSpanRule(transformer)) {
+        if (firstSpan >= spans.length) continue;
+        final span = spans[firstSpan];
+        if (span.start - spanBase >= earliest) continue;
+        earliest = span.start - spanBase;
+        formatHit = transformer;
+        innerStart = span.contentStart - spanBase;
+        innerEnd = span.contentEnd - spanBase;
+        afterEnd = span.end - spanBase;
+        matchHit = null;
+        matchResult = null;
+        continue;
+      }
+      final open = _findOpen(text, transformer.tag, inSpan, before, after);
+      if (open < 0 || open >= earliest) continue;
+      final close = _findClose(
+        text,
+        transformer.tag,
+        open + transformer.tag.length,
+        inSpan,
+        before,
+        after,
+      );
+      // An unpaired delimiter is a literal asterisk, not a parse error.
+      if (close < 0 || close == open + transformer.tag.length) continue;
+      earliest = open;
       formatHit = transformer;
-      innerStart = span.contentStart;
-      innerEnd = span.contentEnd;
-      afterEnd = span.end;
+      innerStart = open + transformer.tag.length;
+      innerEnd = close;
+      afterEnd = close + transformer.tag.length;
       matchHit = null;
       matchResult = null;
+    }
+
+    if (formatHit != null) {
+      if (earliest > 0) {
+        result.add(_text(text.substring(0, earliest), format));
+      }
+      final inner = text.substring(innerStart, innerEnd);
+      if (formatHit.literal) {
+        // A code span is the characters between the backticks, exactly.
+        // Parsing emphasis in there invents formatting nobody wrote and
+        // exports as markdown that no longer says the same thing.
+        if (inner.isNotEmpty) {
+          result.add(_text(inner, format | formatHit.format.bit));
+        }
+      } else {
+        result.addAll(
+          _parseInline(
+            inner,
+            format | formatHit.format.bit,
+            transformers,
+            contentDepth: contentDepth,
+            before: _charBefore(text, innerStart, before),
+            after: _charAfter(text, innerEnd, after),
+          ),
+        );
+      }
+      before = _charBefore(text, afterEnd, before);
+      advance(afterEnd);
       continue;
     }
-    final open = _findOpen(text, transformer.tag, inSpan, before, after);
-    if (open < 0 || open >= earliest) continue;
-    final close = _findClose(
-      text,
-      transformer.tag,
-      open + transformer.tag.length,
-      inSpan,
-      before,
-      after,
-    );
-    // An unpaired delimiter is a literal asterisk, not a parse error.
-    if (close < 0 || close == open + transformer.tag.length) continue;
-    earliest = open;
-    formatHit = transformer;
-    innerStart = open + transformer.tag.length;
-    innerEnd = close;
-    afterEnd = close + transformer.tag.length;
-    matchHit = null;
-    matchResult = null;
-  }
 
-  final result = <LexicalNode>[];
-
-  if (formatHit != null) {
-    if (earliest > 0) {
-      result.add(_text(text.substring(0, earliest), format));
-    }
-    final inner = text.substring(innerStart, innerEnd);
-    if (formatHit.literal) {
-      // A code span is the characters between the backticks, exactly. Parsing
-      // emphasis in there invents formatting nobody wrote and exports as
-      // markdown that no longer says the same thing.
-      if (inner.isNotEmpty) {
-        result.add(_text(inner, format | formatHit.format.bit));
+    if (matchHit != null && matchResult != null) {
+      if (earliest > 0) {
+        result.add(_text(text.substring(0, earliest), format));
       }
-    } else {
-      result.addAll(
-        _parseInline(
-          inner,
-          format | formatHit.format.bit,
-          transformers,
-          contentDepth: contentDepth,
-          before: _charBefore(text, innerStart, before),
-          after: _charAfter(text, innerEnd, after),
-        ),
-      );
-    }
-    result.addAll(
-      _parseInline(
-        text.substring(afterEnd),
-        format,
-        transformers,
-        contentDepth: contentDepth,
-        before: _charBefore(text, afterEnd, before),
-        after: after,
-      ),
-    );
-    return result;
-  }
-
-  if (matchHit != null && matchResult != null) {
-    if (earliest > 0) {
-      result.add(_text(text.substring(0, earliest), format));
-    }
-    final node = matchHit.replace(matchResult, format);
-    if (node != null) {
-      if (matchHit.parsesInlineContent &&
-          node is ElementNode &&
-          contentDepth < _maxContentDepth) {
-        _parseContentOf(node, transformers, contentDepth + 1);
+      final node = matchHit.replace(matchResult, format);
+      if (node != null) {
+        if (matchHit.parsesInlineContent &&
+            node is ElementNode &&
+            contentDepth < _maxContentDepth) {
+          _parseContentOf(node, transformers, contentDepth + 1);
+        }
+        result.add(node);
+      } else {
+        result.add(_text(matchResult.group(0)!, format));
       }
-      result.add(node);
-    } else {
-      result.add(_text(matchResult.group(0)!, format));
+      before = _charBefore(text, matchResult.end, before);
+      advance(matchResult.end);
+      continue;
     }
-    result.addAll(
-      _parseInline(
-        text.substring(matchResult.end),
-        format,
-        transformers,
-        contentDepth: contentDepth,
-        before: _charBefore(text, matchResult.end, before),
-        after: after,
-      ),
-    );
-    return result;
-  }
 
-  result.add(_text(text, format));
+    result.add(_text(text, format));
+    break;
+  }
   return result;
 }
 
