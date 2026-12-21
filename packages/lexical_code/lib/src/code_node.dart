@@ -12,9 +12,10 @@ import 'package:lexical_core/lexical_core.dart';
 /// every break is a `LineBreakNode`.
 class CodeNode extends ElementNode {
   /// Creates a code block for [language].
-  CodeNode([this._language]);
+  CodeNode([String? language]) : _language = _orNull(language);
 
   String? _language;
+  String? _theme;
 
   @override
   String get type => 'code';
@@ -26,28 +27,47 @@ class CodeNode extends ElementNode {
   void afterCloneFrom(covariant CodeNode prev) {
     super.afterCloneFrom(prev);
     _language = prev._language;
+    _theme = prev._theme;
   }
 
   /// The language identifier, or `null` when unset.
   String? get language => getLatest<CodeNode>()._language;
 
-  /// Sets the language identifier.
+  /// Sets the language identifier. An empty one unsets it, as upstream.
   CodeNode setLanguage(String? value) =>
-      getWritable<CodeNode>().._language = value;
+      getWritable<CodeNode>().._language = _orNull(value);
 
+  /// The highlighter theme the block was written with, or `null`.
+  ///
+  /// This port does not draw it — the editor's theme decides the colours —
+  /// but a web client may, so it is kept for the round trip.
+  String? get theme => getLatest<CodeNode>()._theme;
+
+  /// Sets the highlighter theme. An empty one unsets it, as upstream.
+  CodeNode setTheme(String? value) =>
+      getWritable<CodeNode>().._theme = _orNull(value);
+
+  // Upstream stores `value || undefined` and JSON drops an undefined field,
+  // so an unset language or theme is absent from the JSON, never `null`.
   @override
   Map<String, Object?> exportJson() => {
     ...super.exportJson(),
-    'language': _language,
+    'language': ?_language,
+    'theme': ?_theme,
   };
 
   @override
   void updateFromJson(Map<String, Object?> json) {
     super.updateFromJson(json);
     final language = json['language'];
-    _language = language is String ? language : null;
+    _language = language is String ? _orNull(language) : null;
+    final theme = json['theme'];
+    _theme = theme is String ? _orNull(theme) : null;
   }
 }
+
+/// `value || undefined`: Lexical's setters treat an empty string as unset.
+String? _orNull(String? value) => value == null || value.isEmpty ? null : value;
 
 /// A run of code carrying a syntax-highlight classification.
 ///
@@ -78,21 +98,22 @@ class CodeHighlightNode extends TextNode {
   /// The token class, such as `keyword` or `string`.
   String? get highlightType => getLatest<CodeHighlightNode>()._highlightType;
 
-  /// Sets the token class.
+  /// Sets the token class. An empty one unsets it, as upstream.
   CodeHighlightNode setHighlightType(String? value) =>
-      getWritable<CodeHighlightNode>().._highlightType = value;
+      getWritable<CodeHighlightNode>().._highlightType = _orNull(value);
 
+  // Absent rather than `null` when unset, as upstream writes it.
   @override
   Map<String, Object?> exportJson() => {
     ...super.exportJson(),
-    'highlightType': _highlightType,
+    'highlightType': ?_highlightType,
   };
 
   @override
   void updateFromJson(Map<String, Object?> json) {
     super.updateFromJson(json);
     final highlightType = json['highlightType'];
-    _highlightType = highlightType is String ? highlightType : null;
+    _highlightType = highlightType is String ? _orNull(highlightType) : null;
   }
 }
 

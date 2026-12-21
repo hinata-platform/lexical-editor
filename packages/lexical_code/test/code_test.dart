@@ -23,13 +23,15 @@ void main() {
     );
   });
 
-  test('language is emitted even when null', () {
+  test('an unset language is left out, as Lexical writes it', () {
+    // Lexical's CodeNode stores `language || undefined`, and JSON drops an
+    // undefined field: real Lexical 0.48 and 0.54 both write no `language`
+    // key for `$createCodeNode()`, and read a missing one as unset.
     final editor = _editor();
     editor.update(() => $getRoot().append($createCodeNode()), discrete: true);
     final code =
         ((editor.toJson()['root']! as Map)['children']! as List).first as Map;
-    expect(code.containsKey('language'), isTrue);
-    expect(code['language'], isNull);
+    expect(code.containsKey('language'), isFalse);
   });
 
   test('newlines inside a code block survive the round trip', () {

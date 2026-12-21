@@ -99,6 +99,21 @@ void $toggleLink(String? url, {String? rel, String? target, String? title}) {
       _unwrap(existing);
       return;
     }
+    if (existing is AutoLinkNode) {
+      // An autolink's URL follows its text: a client that links typed URLs
+      // sets it again from the text on its next pass, and the URL chosen here
+      // would be lost. Setting one makes it a link of its own, as upstream.
+      existing.replace(
+        $createLinkNode(
+          url,
+          rel: rel ?? existing.rel,
+          target: target ?? existing.target,
+          title: title ?? existing.title,
+        ),
+        includeChildren: true,
+      );
+      return;
+    }
     existing.setUrl(url);
     if (rel != null) existing.setRel(rel);
     if (target != null) existing.setTarget(target);
@@ -145,12 +160,37 @@ LinkNode? _enclosingLink(LexicalNode? node) {
 }
 
 Set<LinkNode> _linksTouching(RangeSelection selection) {
+  final (start, end) = selection.orderedPoints;
   final links = <NodeKey, LinkNode>{};
   for (final node in selection.getNodes()) {
     final link = _enclosingLink(node);
-    if (link != null) links[link.key] = link;
+    if (link == null) continue;
+    // A range that only touches a link — ending at its very start or
+    // starting at its very end — selects none of its text, so there is
+    // nothing of it to unlink.
+    if (_isAtEdge(link, end, atStart: true) ||
+        _isAtEdge(link, start, atStart: false)) {
+      continue;
+    }
+    links[link.key] = link;
   }
   return links.values.toSet();
+}
+
+/// Whether [point] sits at the very start ([atStart]) or the very end of
+/// [link]'s content.
+bool _isAtEdge(LinkNode link, Point point, {required bool atStart}) {
+  final node = point.getNode();
+  if (node == null) return false;
+  if (node.key == link.key) {
+    return point.offset == (atStart ? 0 : link.childrenSize);
+  }
+  final edge = atStart ? link.getFirstDescendant() : link.getLastDescendant();
+  if (edge == null || edge.key != node.key) return false;
+  if (point.type == PointType.text) {
+    return point.offset == (atStart ? 0 : node.getTextContentSize());
+  }
+  return point.offset == (atStart ? 0 : (node as ElementNode).childrenSize);
 }
 
 /// Replaces [link] with its children, keeping the text where it was.

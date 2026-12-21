@@ -45,8 +45,11 @@ Unsubscribe registerCodeHighlighting(LexicalEditor editor) {
     } else if (node is CodeHighlightNode) {
       // The block was turned into a paragraph and took its children with it.
       // A highlight run outside a code block is a run of code colours in the
-      // middle of prose, so it becomes ordinary text again.
-      node.replace($createTextNode(node.getTextContent()));
+      // middle of prose, so it becomes ordinary text again — with the node
+      // state it had, such as comment ids.
+      final text = $createTextNode(node.getTextContent());
+      _copyNodeState(node, text, overwrite: true);
+      node.replace(text);
     }
   }
 
@@ -77,10 +80,13 @@ Unsubscribe registerCodeHighlighting(LexicalEditor editor) {
 bool $highlightCode(CodeNode node) {
   if (CodeLanguage.find(node.language) == null) return false;
 
-  final runs = _runsOf(
-    tokenizeCode(node.getTextContent(), language: node.language),
-  );
   final children = node.children.toList();
+  // The node state of the block's children (comment ids, a suggestion) stays
+  // on their text.
+  final runs = _keepNodeState(
+    children,
+    _runsOf(tokenizeCode(node.getTextContent(), language: node.language)),
+  );
 
   // Only the changed middle is replaced. Typing one character in a long block
   // otherwise rebuilds every run in it — and, worse, destroys the node the
@@ -130,13 +136,26 @@ bool $highlightCode(CodeNode node) {
 
 /// One node the highlighted block should hold.
 class _Run {
-  const _Run.text(this.text, this.type) : nodeType = 'code-highlight';
-  const _Run.lineBreak() : text = '\n', type = null, nodeType = 'linebreak';
-  const _Run.tab() : text = '\t', type = null, nodeType = 'tab';
+  const _Run.text(this.text, this.type, [this.stateFrom])
+    : nodeType = 'code-highlight';
+  const _Run.lineBreak([this.stateFrom])
+    : text = '\n',
+      type = null,
+      nodeType = 'linebreak';
+  const _Run.tab([this.stateFrom]) : text = '\t', type = null, nodeType = 'tab';
 
   final String text;
   final String? type;
   final String nodeType;
+
+  /// The old node whose node state the new one takes, if any.
+  final LexicalNode? stateFrom;
+
+  _Run withStateFrom(LexicalNode from) => switch (nodeType) {
+    'linebreak' => _Run.lineBreak(from),
+    'tab' => _Run.tab(from),
+    _ => _Run.text(text, type, from),
+  };
 
   /// Whether [node] already is this run, so it can be left alone.
   ///
@@ -148,11 +167,124 @@ class _Run {
     return node.getTextContent() == text && node.highlightType == type;
   }
 
-  LexicalNode create() => switch (nodeType) {
-    'linebreak' => $createLineBreakNode(),
-    'tab' => $createTabNode(),
-    _ => $createCodeHighlightNode(text, type),
-  };
+  LexicalNode create() {
+    final node = switch (nodeType) {
+      'linebreak' => $createLineBreakNode(),
+      'tab' => $createTabNode(),
+      _ => $createCodeHighlightNode(text, type),
+    };
+    final from = stateFrom;
+    if (from != null) _copyNodeState(from, node, overwrite: false);
+    return node;
+  }
+}
+
+// Reading a node's state without allocating one goes through the core's
+// internal `state` field: the public `nodeState` getter creates an empty
+// container on first access, which here would touch every child of every
+// code block on every keystroke.
+bool _hasNodeState(LexicalNode node) {
+  // ignore: invalid_use_of_internal_member
+  final state = node.state;
+  return state != null && !state.isEmpty;
+}
+
+/// Gives [to] the node state of [from], flat and nested.
+///
+/// With [overwrite] the values of [from] win; without it, the keys [to]
+/// already holds (state its class sets when it is made) stay as they are.
+void _copyNodeState(
+  LexicalNode from,
+  LexicalNode to, {
+  required bool overwrite,
+}) {
+  // ignore: invalid_use_of_internal_member
+  final source = from.state;
+  if (source == null || source.isEmpty) return;
+  final target = to.getWritable<LexicalNode>().nodeState;
+  for (final MapEntry(:key, :value) in source.flat.entries) {
+    if (overwrite || !target.flat.containsKey(key)) target.setFlat(key, value);
+  }
+  for (final MapEntry(:key, :value) in source.nested.entries) {
+    if (overwrite || !target.nested.containsKey(key)) target[key] = value;
+  }
+}
+
+/// [runs], the new tokens of the text of [children] (the block's children),
+/// with the node state of [children] kept, as upstream's
+/// `$keepCodeNodeState` does.
+///
+/// A token is split at the edges of each text node that has node state, and
+/// each part takes the state of the node its text came from. A new tab or
+/// line break takes the state of the tab or line break at the same offset.
+/// Returns [runs] itself when no child has node state — the common case, on
+/// every keystroke.
+List<_Run> _keepNodeState(List<LexicalNode> children, List<_Run> runs) {
+  if (!children.any(_hasNodeState)) return runs;
+  final spans = <({int start, int end, LexicalNode node})>[];
+  // The tabs and line breaks with node state, by their offset.
+  final breaks = <int, LexicalNode>{};
+  var at = 0;
+  for (final node in children) {
+    final size = node.getTextContentSize();
+    if (_hasNodeState(node)) {
+      if (node is TabNode || node is LineBreakNode) {
+        breaks[at] = node;
+      } else if (size > 0 && node is TextNode) {
+        spans.add((start: at, end: at + size, node: node));
+      }
+    }
+    at += size;
+  }
+  if (spans.isEmpty && breaks.isEmpty) return runs;
+
+  final out = <_Run>[];
+  var next = 0;
+  at = 0;
+  for (final run in runs) {
+    final start = at;
+    final end = at + run.text.length;
+    at = end;
+    while (next < spans.length && spans[next].end <= start) {
+      next++;
+    }
+    final prevBreak = breaks[start];
+    if (prevBreak != null &&
+        ((run.nodeType == 'tab' && prevBreak is TabNode) ||
+            (run.nodeType == 'linebreak' && prevBreak is LineBreakNode))) {
+      out.add(run.withStateFrom(prevBreak));
+      continue;
+    }
+    if (run.nodeType != 'code-highlight' ||
+        next == spans.length ||
+        spans[next].start >= end) {
+      out.add(run);
+      continue;
+    }
+    var pos = start;
+    var k = next;
+    while (pos < end) {
+      final span = k < spans.length && spans[k].start < end ? spans[k] : null;
+      var partEnd = end;
+      LexicalNode? from;
+      if (span != null && pos < span.start) {
+        partEnd = span.start;
+      } else if (span != null) {
+        partEnd = span.end < end ? span.end : end;
+        from = span.node;
+      }
+      out.add(
+        _Run.text(
+          run.text.substring(pos - start, partEnd - start),
+          run.type,
+          from,
+        ),
+      );
+      if (from != null && partEnd == span!.end) k++;
+      pos = partEnd;
+    }
+  }
+  return out;
 }
 
 /// Splits tokens at line breaks and tabs, which are nodes of their own.
