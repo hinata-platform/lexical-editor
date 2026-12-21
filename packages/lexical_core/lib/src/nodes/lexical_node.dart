@@ -447,7 +447,6 @@ abstract class LexicalNode {
       return toReplace;
     }
     final parent = self.getParentOrThrow();
-    final prev = self.getPreviousSibling();
     // How many children the replacement already had: this node's children are
     // appended after them, so an element point that addressed child *k* here
     // addresses child *existing + k* there.
@@ -455,6 +454,9 @@ abstract class LexicalNode {
         ? toReplace.childrenSize
         : 0;
     $removeFromParent(toReplace);
+    // Read after detaching: when the replacement was this node's previous
+    // sibling, the node before this one is now whatever preceded it.
+    final prev = self.getPreviousSibling();
     if (prev == null) {
       parent.insertChildAtStart(toReplace);
     } else {

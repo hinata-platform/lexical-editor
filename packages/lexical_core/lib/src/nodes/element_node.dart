@@ -399,7 +399,7 @@ abstract class ElementNode extends LexicalNode {
     }
 
     final writableSelf = getWritable<ElementNode>();
-    final nodeAfterRange = getChildAtIndex(start + deleteCount);
+    var nodeAfterRange = getChildAtIndex(start + deleteCount);
     LexicalNode? nodeBeforeRange;
     var newSize = oldSize - deleteCount + nodesToInsert.length;
 
@@ -430,6 +430,12 @@ abstract class ElementNode extends LexicalNode {
       if (prevNode != null && nodeToInsert.isSameNode(prevNode)) {
         nodeBeforeRange = prevNode = prevNode.getPreviousSibling();
       }
+      // The node after the range is being moved into it: what follows the
+      // inserted run is then whatever followed that node, or linking the run
+      // to it would point the node at itself.
+      if (nodeAfterRange != null && nodeToInsert.isSameNode(nodeAfterRange)) {
+        nodeAfterRange = nodeAfterRange.getNextSibling();
+      }
       final writableInsert = nodeToInsert.getWritable<LexicalNode>();
       if (writableInsert.parentKey == writableSelf.key) newSize--;
       $removeFromParent(writableInsert);
@@ -445,12 +451,12 @@ abstract class ElementNode extends LexicalNode {
       prevNode = writableInsert;
     }
 
-    if (start + deleteCount == oldSize) {
+    if (nodeAfterRange == null) {
       if (prevNode != null) {
         prevNode.getWritable<LexicalNode>().nextKey = null;
         writableSelf.lastKey = prevNode.key;
       }
-    } else if (nodeAfterRange != null) {
+    } else {
       final writableAfter = nodeAfterRange.getWritable<LexicalNode>();
       if (prevNode != null) {
         final writablePrev = prevNode.getWritable<LexicalNode>();
