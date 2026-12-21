@@ -146,7 +146,6 @@ final class LexicalEditor {
   bool _commitScheduled = false;
   bool _editable;
   int _dispatchDepth = 0;
-  String _lastTextContent = '';
   EditorState? _replacementDuringUpdate;
 
   /// How deep command dispatch may recurse before it is called a bug.
@@ -539,17 +538,23 @@ final class LexicalEditor {
         dirtyElements: Map.unmodifiable(elements),
       ),
     );
-    if (listeners.hasTextContentListeners) {
-      final text = readEditorState(
-        pending,
-        () => $getRoot().getTextContent(),
-        editor: this,
-      );
-      if (text != _lastTextContent) {
-        _lastTextContent = text;
-        listeners.notifyTextContent(text);
-      }
-    }
+    _notifyTextContent(previous, pending);
+  }
+
+  /// Tells text content listeners about the text [next] holds, when it
+  /// differs from what [previous] held.
+  ///
+  /// Both texts are computed from the states rather than from a remembered
+  /// value: a listener registered after the last notification would
+  /// otherwise be told about a change that left the text as it was. Nothing
+  /// is computed while nothing listens — on a large document each walk costs
+  /// time proportional to the whole text.
+  void _notifyTextContent(EditorState previous, EditorState next) {
+    if (!listeners.hasTextContentListeners) return;
+    String textOf(EditorState state) =>
+        readEditorState(state, () => $getRoot().getTextContent(), editor: this);
+    final text = textOf(next);
+    if (text != textOf(previous)) listeners.notifyTextContent(text);
   }
 
   void _resetDirtyState() {
@@ -597,17 +602,7 @@ final class LexicalEditor {
         isFullReconcile: true,
       ),
     );
-    if (listeners.hasTextContentListeners) {
-      final text = readEditorState(
-        state,
-        () => $getRoot().getTextContent(),
-        editor: this,
-      );
-      if (text != _lastTextContent) {
-        _lastTextContent = text;
-        listeners.notifyTextContent(text);
-      }
-    }
+    _notifyTextContent(previous, state);
   }
 
   // -------------------------------------------------------------------

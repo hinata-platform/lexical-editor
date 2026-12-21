@@ -121,6 +121,26 @@ void _expectNextUpdateAlone(
 Matcher get _appBug =>
     throwsA(isA<StateError>().having((e) => e.message, 'message', 'app bug'));
 
+/// A text node that counts how often its text is read, so a test can tell
+/// whether a commit walked the whole document's text.
+class _CountingTextNode extends TextNode {
+  _CountingTextNode([super.text]);
+
+  static int reads = 0;
+
+  @override
+  String get type => 'counting-text';
+
+  @override
+  _CountingTextNode clone() => _CountingTextNode(textInternal);
+
+  @override
+  String getTextContent() {
+    reads++;
+    return super.getTextContent();
+  }
+}
+
 void main() {
   group('ElementNode.splice', () {
     // Upstream: facebook/lexical#8916
@@ -521,6 +541,79 @@ void main() {
       remove();
       expect(editor.pendingEditorState, isNull);
       expect(_textOf(editor.editorState), 'ONE\n\ntwo');
+    });
+  });
+
+  // Upstream: facebook/lexical#9548
+  group('text content listeners', () {
+    LexicalEditor headless(int paragraphs) {
+      final editor = LexicalEditor(
+        nodes: [
+          NodeSpec<_CountingTextNode>(
+            type: 'counting-text',
+            create: _CountingTextNode.new,
+          ),
+        ],
+      );
+      editor.update(() {
+        for (var i = 0; i < paragraphs; i++) {
+          $getRoot().append(
+            $createParagraphNode()..append($createTextNode('para $i')),
+          );
+        }
+        // Never edited: any read of it is a walk of the document's text.
+        $getRoot().append(
+          $createParagraphNode()..append(_CountingTextNode('sentinel')),
+        );
+      }, discrete: true);
+      return editor;
+    }
+
+    void edit(LexicalEditor editor, int index) {
+      editor.update(() {
+        final text = _textIn($getRoot().getChildAtIndex(index));
+        text.setTextContent('x${text.getTextContent()}');
+      }, discrete: true);
+    }
+
+    test('a commit computes no document text while nothing listens', () {
+      final editor = headless(100);
+      _CountingTextNode.reads = 0;
+      for (var i = 0; i < 20; i++) {
+        edit(editor, i);
+      }
+      expect(_CountingTextNode.reads, 0);
+    });
+
+    test('a listener still gets each change of the text, and only those', () {
+      final editor = headless(3);
+      final calls = <String>[];
+      final unregister = editor.registerTextContentListener(calls.add);
+      edit(editor, 1);
+      expect(calls, ['para 0\n\nxpara 1\n\npara 2\n\nsentinel']);
+      // A change that leaves the text as it was.
+      editor.update(
+        () => _textIn($getRoot().getFirstChild()).toggleFormat(TextFormat.bold),
+        discrete: true,
+      );
+      expect(calls, hasLength(1));
+      unregister();
+      _CountingTextNode.reads = 0;
+      edit(editor, 2);
+      expect(calls, hasLength(1));
+      expect(_CountingTextNode.reads, 0);
+    });
+
+    test('a listener registered on a document is not told about a change '
+        'that leaves its text as it was', () {
+      final editor = headless(3);
+      final calls = <String>[];
+      editor.registerTextContentListener(calls.add);
+      editor.update(
+        () => _textIn($getRoot().getFirstChild()).toggleFormat(TextFormat.bold),
+        discrete: true,
+      );
+      expect(calls, isEmpty);
     });
   });
 }
