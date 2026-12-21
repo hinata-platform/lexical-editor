@@ -352,7 +352,14 @@ extension RangeSelectionEditing on RangeSelection {
   /// The plain text the selection covers.
   String getTextContent() {
     if (isCollapsed) return '';
-    final (start, end) = orderedPoints;
+    final (rawStart, rawEnd) = orderedPoints;
+    // An element point beside a text node names the same position as a text
+    // point at that node's edge. Without resolving it, an end at (paragraph, 2)
+    // counts as the paragraph and takes every run in it, not only the first
+    // two.
+    final start = _preferLeaf(rawStart, towardsEnd: true);
+    final end = _preferLeaf(rawEnd, towardsEnd: false);
+    if (start.isSamePosition(end)) return '';
     final startNode = start.getNode();
     final endNode = end.getNode();
     if (startNode == null || endNode == null) return '';
