@@ -162,6 +162,69 @@ void main() {
     reopened.setEditorState(reopened.parseEditorState(json));
     expect(reopened.editorState.toJson(), json);
   });
+
+  // Upstream: facebook/lexical#9713. A tag is found as a fresh parse of the
+  // paragraph would find it, so text in another format right before it
+  // counts: Lexical 0.48 and 0.54 alike leave bold "b" + "#tag" as text.
+  group('text in another format right before it', () {
+    List<String> paragraph(LexicalEditor editor) => editor.read(
+      () => [
+        for (final child
+            in ($getRoot().getFirstChild()! as ElementNode).children)
+          '${child.type}:${child.getTextContent()}',
+      ],
+    );
+
+    test('touching the tag, it is not a tag', () {
+      final editor = _editor();
+      editor.update(() {
+        $getRoot()
+          ..clear()
+          ..append(
+            $createParagraphNode()..appendAll([
+              $createTextNode('b')..setFormat(TextFormat.bold.bit),
+              $createTextNode('#tag'),
+            ]),
+          );
+      }, discrete: true);
+      expect(paragraph(editor), ['text:b', 'text:#tag']);
+    });
+
+    test('ending in a space, it leaves the tag a tag', () {
+      final editor = _editor();
+      editor.update(() {
+        $getRoot()
+          ..clear()
+          ..append(
+            $createParagraphNode()..appendAll([
+              $createTextNode('b ')..setFormat(TextFormat.bold.bit),
+              $createTextNode('#tag'),
+            ]),
+          );
+      }, discrete: true);
+      expect(paragraph(editor), ['text:b ', 'hashtag:#tag']);
+    });
+
+    test('a tag that typing makes touch it turns back into text', () {
+      final editor = _editor();
+      late NodeKey before;
+      editor.update(() {
+        final bold = $createTextNode('b ')..setFormat(TextFormat.bold.bit);
+        before = bold.key;
+        $getRoot()
+          ..clear()
+          ..append(
+            $createParagraphNode()..appendAll([bold, $createTextNode('#tag')]),
+          );
+      }, discrete: true);
+      expect(paragraph(editor), ['text:b ', 'hashtag:#tag']);
+
+      editor.update(() {
+        ($getNodeByKey(before)! as TextNode).setTextContent('bc');
+      }, discrete: true);
+      expect(paragraph(editor), ['text:bc', 'text:#tag']);
+    });
+  });
 }
 
 /// Stands in for a `CodeNode` without depending on `lexical_code`.

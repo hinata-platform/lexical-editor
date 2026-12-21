@@ -50,13 +50,32 @@ Unsubscribe registerHashtag(
     return false;
   }
 
+  // A tag is found as a fresh parse of the paragraph would find it: the text
+  // of the run before it — in another format, so another node — decides
+  // whether `#` starts a word. Upstream, bold "b" followed by "#tag" is text.
+  String before(LexicalNode node) {
+    final previous = node.getPreviousSibling();
+    return previous is TextNode ? previous.getTextContent() : '';
+  }
+
   final unsubscribes = <Unsubscribe>[
     editor.registerNodeTransform('text', (node) {
       if (node is! TextNode || node is HashtagNode) return;
+      // A tag right after this run is found again against its new end.
+      final next = node.getNextSibling();
+      if (next is HashtagNode) next.markDirty();
       if (node.isToken || insideExcluded(node)) return;
       final text = node.getTextContent();
-      final hit = match.firstMatch(text);
-      if (hit == null) return;
+      final prefix = before(node);
+      final found = match
+          .allMatches(prefix + text)
+          .where((hit) => hit.start >= prefix.length)
+          .firstOrNull;
+      if (found == null) return;
+      final hit = (
+        start: found.start - prefix.length,
+        end: found.end - prefix.length,
+      );
 
       // Split off the tag and replace only that run: the surrounding text
       // keeps its own formatting, and the caret keeps its offsets.
@@ -75,9 +94,17 @@ Unsubscribe registerHashtag(
     editor.registerNodeTransform('hashtag', (node) {
       if (node is! HashtagNode) return;
       final text = node.getTextContent();
-      final hit = match.firstMatch(text);
+      final prefix = before(node);
       // Still exactly a tag: nothing to do.
-      if (hit != null && hit.start == 0 && hit.end == text.length) return;
+      if (match
+          .allMatches(prefix + text)
+          .any(
+            (hit) =>
+                hit.start == prefix.length &&
+                hit.end == prefix.length + text.length,
+          )) {
+        return;
+      }
       // No longer one — the `#` was deleted, or ordinary text was typed onto
       // the end. It goes back to being text, and the transform above picks
       // the tag out again if one is still in there.
