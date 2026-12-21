@@ -170,7 +170,8 @@ void main() {
         ),
         3,
       );
-      expect(_to(editor), '- eins\n  - eins-a\n- zwei');
+      // Four spaces per level, as Lexical 0.54 writes it (meta/lexical#8283).
+      expect(_to(editor), '- eins\n    - eins-a\n- zwei');
     });
 
     test('a nested list is a sibling of the item it sits under', () {
@@ -240,11 +241,14 @@ void main() {
       );
 
       expect(values, [1, 2, 3]);
-      expect(_to(editor), '1. eins\n  1. eins-a\n3. zwei');
+      // Export numbers the items that carry text, as Lexical 0.54 does, and
+      // indents a level by four spaces: two do not nest under `1. ` for a
+      // CommonMark reader (meta/lexical#8283).
+      expect(_to(editor), '1. eins\n    1. eins-a\n2. zwei');
     });
 
     test('three levels round-trip without losing a level', () {
-      const source = '- außen\n  - innen\n    - ganz innen\n- zurück';
+      const source = '- außen\n    - innen\n        - ganz innen\n- zurück';
       expect(_roundTrip(source), source);
     });
   });

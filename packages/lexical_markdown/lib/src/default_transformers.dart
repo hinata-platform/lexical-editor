@@ -68,7 +68,7 @@ final ElementTransformer checkListTransformer = ElementTransformer(
     _appendItem(
       block,
       children,
-      indent: match.group(1)!.length ~/ 2,
+      match: match,
       listType: ListType.check,
       checked: checked,
     );
@@ -77,26 +77,24 @@ final ElementTransformer checkListTransformer = ElementTransformer(
     if (node is! ListItemNode) return null;
     final list = node.getParent();
     if (list is! ListNode || list.listType != ListType.check) return null;
+    if (node.isNestedListHolder) return '';
     final mark = (node.checked ?? false) ? 'x' : ' ';
-    return '${'  ' * _depthOf(node)}- [$mark] ${exportChildren(node)}';
+    return '${_indentOf(node)}- [$mark] '
+        '${_escapeOrderedStart(exportChildren(node))}';
   },
 );
 
 /// `- `, `* ` and `+ `.
 final ElementTransformer bulletListTransformer = ElementTransformer(
   regExp: RegExp(r'^(\s*)[-*+]\s+(.*)$'),
-  replace: (block, children, match) => _appendItem(
-    block,
-    children,
-    indent: match.group(1)!.length ~/ 2,
-    listType: ListType.bullet,
-  ),
+  replace: (block, children, match) =>
+      _appendItem(block, children, match: match, listType: ListType.bullet),
   export: (node, exportChildren) {
     if (node is! ListItemNode) return null;
     final list = node.getParent();
     if (list is! ListNode || list.listType != ListType.bullet) return null;
     if (node.isNestedListHolder) return '';
-    return '${'  ' * _depthOf(node)}- ${exportChildren(node)}';
+    return '${_indentOf(node)}- ${_escapeOrderedStart(exportChildren(node))}';
   },
 );
 
@@ -106,7 +104,7 @@ final ElementTransformer orderedListTransformer = ElementTransformer(
   replace: (block, children, match) => _appendItem(
     block,
     children,
-    indent: match.group(1)!.length ~/ 2,
+    match: match,
     listType: ListType.number,
     start: int.tryParse(match.group(2)!) ?? 1,
   ),
@@ -115,7 +113,17 @@ final ElementTransformer orderedListTransformer = ElementTransformer(
     final list = node.getParent();
     if (list is! ListNode || list.listType != ListType.number) return null;
     if (node.isNestedListHolder) return '';
-    return '${'  ' * _depthOf(node)}${node.value}. ${exportChildren(node)}';
+    // Upstream's numbering: the list's start, counting the items that carry
+    // text and not the ones that only hold a sublist.
+    var number = list.start;
+    for (
+      var sibling = node.getPreviousSibling();
+      sibling != null;
+      sibling = sibling.getPreviousSibling()
+    ) {
+      if (sibling is ListItemNode && !sibling.isNestedListHolder) number++;
+    }
+    return '${_indentOf(node)}$number. ${exportChildren(node)}';
   },
 );
 
@@ -261,11 +269,38 @@ MarkdownTransformers get defaultMarkdownTransformers => MarkdownTransformers(
   textMatches: [linkTransformer],
 );
 
+/// The levels the list lines read so far leave open: for each, the column a
+/// line has to reach to nest under its last item.
+///
+/// Upstream: meta/lexical#8283. A sublist is measured against where the
+/// content of the item above it begins, not against a fixed number of
+/// spaces, which is what lets two items written at the same column stay
+/// siblings (`- a\n    * b\n    * c`). The column is capped two past the
+/// marker, because that is how this package wrote nested lists until now and
+/// a document saved that way must keep its levels.
+///
+/// Reset whenever a list line follows anything but a list; a markdown import
+/// is synchronous, so one list of columns serves every import.
+final List<int> _openColumns = [];
+
+/// Spaces per level on export: upstream's `LIST_INDENT_SIZE`.
+const int _listIndentSize = 4;
+
+/// The column the text after [whitespace] starts at, a tab expanded to the
+/// next multiple of four as CommonMark does.
+int _columnOf(String whitespace) {
+  var column = 0;
+  for (final unit in whitespace.codeUnits) {
+    column += unit == 0x09 ? _listIndentSize - column % _listIndentSize : 1;
+  }
+  return column;
+}
+
 /// Appends an item to the list above, or starts a new one.
 void _appendItem(
   ElementNode block,
   List<LexicalNode> children, {
-  required int indent,
+  required RegExpMatch match,
   required ListType listType,
   bool? checked,
   int start = 1,
@@ -275,10 +310,32 @@ void _appendItem(
   )..appendAll(children);
 
   final previous = block.getPreviousSibling();
+  if (previous is! ListNode) _openColumns.clear();
+
+  // The level is the innermost open one whose column this line reaches.
+  final markerIndent = match.group(1)!;
+  final column = _columnOf(markerIndent);
+  var level = 0;
+  for (var i = _openColumns.length - 1; i >= 0; i--) {
+    if (column >= _openColumns[i]) {
+      level = i + 1;
+      break;
+    }
+  }
+  // The column this item's content starts at: after its bullet (a check
+  // box is content), with the whitespace that follows it.
+  final line = match.group(0)!;
+  final marker = RegExp(r'^\s*(?:\d+[.)]|[-*+])[ \t]*').firstMatch(line)!;
+  final content = _columnOf(marker.group(0)!.replaceAll(RegExp(r'[^\t]'), ' '));
+  _openColumns
+    ..length = level
+    ..add(content < column + 2 ? content : column + 2);
+
   // Continuing the list above rather than starting a new one for every line
-  // is what makes three bullets one list instead of three.
-  if (previous is ListNode && previous.listType == listType) {
-    final container = _placeAtIndent(previous, item, indent);
+  // is what makes three bullets one list instead of three. An indented item
+  // of another type belongs inside it too, in a sublist of its own type.
+  if (previous is ListNode && (previous.listType == listType || level > 0)) {
+    final container = _placeAtIndent(previous, item, level, listType, start);
     block.remove(preserveEmptyParent: true);
     // Numbering is derived from position, and import must produce a
     // well-formed document whether or not the numbering transform happens to
@@ -290,6 +347,9 @@ void _appendItem(
     }
     return;
   }
+  _openColumns
+    ..clear()
+    ..add(content < column + 2 ? content : column + 2);
   block.replace($createListNode(listType, start)..append(item));
 }
 
@@ -304,23 +364,37 @@ void _appendItem(
 /// text — an exporter, an outline, a document authored on another platform —
 /// sees two different documents otherwise.
 ///
+/// The list [item] lands in has its type: a sublist may change type the way
+/// CommonMark lets it (`1. a` followed by an indented `- b`), and then gets a
+/// holder of its own after the one above it, as upstream's
+/// `$retypeNestedList` does.
+///
 /// The depth is carried by the items, never by the list element: an item's
 /// `indent` is the nesting level of the list it belongs to.
-ListNode _placeAtIndent(ListNode list, ListItemNode item, int indent) {
+ListNode _placeAtIndent(
+  ListNode list,
+  ListItemNode item,
+  int indent,
+  ListType listType,
+  int start,
+) {
   var container = list;
   var depth = 0;
   while (depth < indent) {
     final last = container.getLastChild();
     if (last is! ListItemNode) break;
+    final isTarget = depth + 1 == indent;
     // A holder is an item whose only child is the nested list — so descending
     // looks at the first child, not the last.
     final nested = last.getFirstChild();
-    if (nested is ListNode) {
+    if (nested is ListNode && (!isTarget || nested.listType == listType)) {
       container = nested;
       depth++;
       continue;
     }
-    final fresh = $createListNode(list.listType);
+    final fresh = isTarget
+        ? $createListNode(listType, start)
+        : $createListNode(container.listType);
     last.insertAfter(
       $createListItemNode()
         ..setIndent(depth)
@@ -334,12 +408,23 @@ ListNode _placeAtIndent(ListNode list, ListItemNode item, int indent) {
   return container;
 }
 
-int _depthOf(ListItemNode item) {
+/// The indentation an item is exported with: four spaces per level, as
+/// upstream writes it and as every CommonMark reader nests it — two spaces
+/// are not enough under `1. `, whose content starts in the fourth column.
+String _indentOf(ListItemNode item) {
   var depth = 0;
   var parent = item.getParent();
   while (parent != null) {
     if (parent is ListNode) depth++;
     parent = parent.getParent();
   }
-  return depth - 1;
+  return ' ' * ((depth - 1) * _listIndentSize);
 }
+
+/// Item text that starts like an ordered list marker, with the dot escaped,
+/// as upstream writes it: `- 1. Platz` reads as a bullet holding an ordered
+/// list to a CommonMark reader.
+String _escapeOrderedStart(String text) =>
+    text.replaceFirstMapped(RegExp(r'^(\s{0,3}\d+)(\.\s)'), (match) {
+      return '${match[1]}\\${match[2]}';
+    });
