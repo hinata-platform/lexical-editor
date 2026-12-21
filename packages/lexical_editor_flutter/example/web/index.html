@@ -9,12 +9,12 @@
   <meta content="IE=Edge" http-equiv="X-UA-Compatible">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="description" content="Live demo of the Lexical editor for Flutter: rich text, lists, tables, images, videos, mentions and comments — with the markdown and JSON beside it.">
-  <meta name="theme-color" content="#0B1220">
+  <meta name="theme-color" content="#131119">
 
   <!-- Link previews. Absolute, because a preview is fetched without a base. -->
   <meta property="og:type" content="website">
   <meta property="og:title" content="lexical_editor_flutter — live demo">
-  <meta property="og:description" content="Lexical, ported to Dart and Flutter. Type, format, build a table — and watch beside it what the document becomes.">
+  <meta property="og:description" content="Rich-text editing for Dart and Flutter. Type, format, build a table — and watch beside it what the document becomes.">
   <meta property="og:url" content="https://hinata.ahmadre.com/lexical-editor/">
   <meta property="og:image" content="https://hinata.ahmadre.com/lexical-editor/banner.png">
   <meta name="twitter:card" content="summary_large_image">
@@ -29,7 +29,7 @@
   <link rel="manifest" href="manifest.json">
 
   <style>
-    html, body { margin: 0; padding: 0; height: 100%; background: #0B1220; }
+    html, body { margin: 0; padding: 0; height: 100%; background: #131119; }
 
     /* Shown until Flutter paints. Without it the first seconds of a cold
        load are a white page, which reads as a broken link rather than as a
@@ -42,13 +42,13 @@
       align-items: center;
       justify-content: center;
       gap: 18px;
-      background: linear-gradient(120deg, #0B1220, #16233A);
+      background: linear-gradient(120deg, #131119, #1E1A26);
       color: #E8EAED;
       font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
             Helvetica, Arial, sans-serif;
       transition: opacity .25s ease;
     }
-    #splash img { width: 76px; height: 76px; border-radius: 20px; }
+    #splash img { width: 84px; height: 84px; }
     #splash .name { font-weight: 700; letter-spacing: -.2px; }
     #splash .hint { color: rgba(232, 234, 237, .6); font-size: 13px; }
     #splash .bar {
@@ -57,7 +57,7 @@
     }
     #splash .bar i {
       display: block; width: 40%; height: 100%; border-radius: 999px;
-      background: #4DA3FF; animation: slide 1.1s ease-in-out infinite;
+      background: #D9A032; animation: slide 1.1s ease-in-out infinite;
     }
     @keyframes slide {
       0%   { transform: translateX(-100%); }

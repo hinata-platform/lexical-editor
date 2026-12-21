@@ -39,7 +39,7 @@ abstract final class Palette {
   static const Color accent = Color(0xFF2E7DE9);
 
   /// The dark the brand header is drawn on.
-  static const Color brand = Color(0xFF0B1220);
+  static const Color brand = Color(0xFF131119);
 }
 
 /// Radii, so a card, a button and a popover agree with each other.
