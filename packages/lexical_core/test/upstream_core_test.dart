@@ -44,6 +44,83 @@ class _CustomParagraphNode extends ParagraphNode {
   _CustomParagraphNode clone() => _CustomParagraphNode();
 }
 
+/// One commit as an update listener saw it.
+typedef _Commit = ({
+  List<String> tags,
+  String prev,
+  String next,
+  List<String> dirtyText,
+});
+
+String _textOf(EditorState state) =>
+    state.read(() => $getRoot().getTextContent());
+
+TextNode _textIn(LexicalNode? paragraph) =>
+    (paragraph! as ElementNode).getFirstChild()! as TextNode;
+
+/// An editor holding the paragraphs "one" and "two", recording every commit.
+({LexicalEditor editor, List<_Commit> commits}) _setUpCommits([
+  void Function(LexicalEditor editor)? configure,
+]) {
+  final editor = LexicalEditor();
+  configure?.call(editor);
+  editor.update(() {
+    $getRoot().appendAll([
+      $createParagraphNode()..append($createTextNode('one')),
+      $createParagraphNode()..append($createTextNode('two')),
+    ]);
+  }, discrete: true);
+  final commits = <_Commit>[];
+  editor.registerUpdateListener((update) {
+    commits.add((
+      dirtyText: update.editorState.read(
+        () => [
+          for (final key in update.dirtyLeaves)
+            switch (update.editorState.nodeMap[key]) {
+              final TextNode node => node.getTextContent(),
+              _ => '$key',
+            },
+        ],
+      ),
+      next: _textOf(update.editorState),
+      prev: _textOf(update.previousEditorState),
+      tags: update.tags.toList()..sort(),
+    ));
+  });
+  return (editor: editor, commits: commits);
+}
+
+/// The next update commits alone: its own change, with its own tag.
+void _expectNextUpdateAlone(
+  LexicalEditor editor,
+  List<_Commit> commits,
+  String before,
+) {
+  commits.clear();
+  editor.update(
+    () => _textIn($getRoot().getLastChild()).setTextContent('two!'),
+    discrete: true,
+    tags: {'next'},
+  );
+  // Records compare their list fields by identity; compare the contents.
+  expect(
+    [
+      for (final c in commits) [c.dirtyText, c.next, c.prev, c.tags],
+    ],
+    [
+      [
+        ['two!'],
+        before.replaceFirst(RegExp(r'two$'), 'two!'),
+        before,
+        ['next'],
+      ],
+    ],
+  );
+}
+
+Matcher get _appBug =>
+    throwsA(isA<StateError>().having((e) => e.message, 'message', 'app bug'));
+
 void main() {
   group('ElementNode.splice', () {
     // Upstream: facebook/lexical#8916
@@ -221,6 +298,229 @@ void main() {
       expect(state.nodeMap, hasLength(2));
       editor.setEditorState(state);
       editor.read(() => expect(assertTreeIntegrity($getRoot()), isTrue));
+    });
+  });
+
+  // Upstream: facebook/lexical#8863
+  group('a command dispatched from a read-only context', () {
+    const mutate = LexicalCommand<void>('READONLY_MUTATE_COMMAND');
+
+    LexicalEditor mutatingEditor() {
+      final editor = LexicalEditor();
+      editor.registerCommand<void>(mutate, (_) {
+        $getRoot()
+          ..clear()
+          ..append($createParagraphNode()..append($createTextNode('mutated')));
+        return true;
+      }, CommandPriority.editor);
+      return editor;
+    }
+
+    test('applies when dispatched inside editor.read()', () {
+      final editor = mutatingEditor();
+      editor.read(() => editor.dispatchCommand(mutate, null));
+      expect(editor.read(() => $getRoot().getTextContent()), 'mutated');
+    });
+
+    test('applies when dispatched inside editorState.read()', () {
+      final editor = mutatingEditor();
+      editor.editorState.read(() => editor.dispatchCommand(mutate, null));
+      expect(editor.read(() => $getRoot().getTextContent()), 'mutated');
+    });
+
+    test('a top-level dispatch applies too', () {
+      final editor = mutatingEditor();
+      expect(editor.dispatchCommand(mutate, null), isTrue);
+      expect(editor.read(() => $getRoot().getTextContent()), 'mutated');
+    });
+  });
+
+  // Upstream: facebook/lexical#9183
+  group('setEditorState with an empty editor state', () {
+    // Content persisted while the editor was empty.
+    const emptyDocument = {
+      'root': {
+        'children': <Object?>[],
+        'direction': null,
+        'format': '',
+        'indent': 0,
+        'type': 'root',
+        'version': 1,
+      },
+    };
+
+    test('does not throw and leaves the editor usable', () {
+      final editor = LexicalEditor();
+      registerRichText(editor);
+      editor
+        ..update(() {
+          $getRoot().append(
+            $createParagraphNode()..append($createTextNode('before')),
+          );
+        }, discrete: true)
+        ..setEditorState(editor.parseEditorState(emptyDocument))
+        ..update(() {
+          $getRoot().selectEnd().insertText('typed');
+        }, discrete: true);
+      editor.read(() {
+        expect($getRoot().childrenSize, 1);
+        expect($getRoot().getFirstChild(), isA<ParagraphNode>());
+        expect($getRoot().getTextContent(), 'typed');
+      });
+    });
+
+    test('a non-empty editor state is left untouched', () {
+      final editor = LexicalEditor();
+      registerRichText(editor);
+      editor.setEditorState(
+        editor.parseEditorState({
+          'root': {
+            'children': [
+              {
+                'children': [
+                  {
+                    'detail': 0,
+                    'format': 0,
+                    'mode': 'normal',
+                    'style': '',
+                    'text': 'hello',
+                    'type': 'text',
+                    'version': 1,
+                  },
+                ],
+                'direction': null,
+                'format': '',
+                'indent': 0,
+                'type': 'paragraph',
+                'version': 1,
+              },
+            ],
+            'direction': null,
+            'format': '',
+            'indent': 0,
+            'type': 'root',
+            'version': 1,
+          },
+        }),
+      );
+      editor.read(() {
+        expect($getRoot().childrenSize, 1);
+        expect($getRoot().getTextContent(), 'hello');
+      });
+    });
+  });
+
+  // Upstream: facebook/lexical#9509. This port has no onError hook: an
+  // update's error always propagates, which is upstream's "onError rethrows"
+  // mode.
+  group('an update that throws is discarded', () {
+    for (final discrete in [true, false]) {
+      test(
+        'a callback that changes text, then throws (discrete: $discrete)',
+        () async {
+          final (:editor, :commits) = _setUpCommits();
+          expect(
+            () => editor.update(
+              () {
+                _textIn($getRoot().getFirstChild()).setTextContent('CHANGED');
+                throw StateError('app bug');
+              },
+              discrete: discrete,
+              tags: {'failed'},
+            ),
+            _appBug,
+          );
+          await Future<void>.delayed(Duration.zero);
+          expect(_textOf(editor.editorState), 'one\n\ntwo');
+          expect(commits, isEmpty);
+          _expectNextUpdateAlone(editor, commits, 'one\n\ntwo');
+        },
+      );
+    }
+
+    test('a callback that throws before any change, then an update that '
+        'changes nothing', () {
+      final (:editor, :commits) = _setUpCommits();
+      expect(
+        () => editor.update(
+          () => throw StateError('app bug'),
+          discrete: true,
+          tags: {'failed'},
+        ),
+        _appBug,
+      );
+      editor.update(() {}, discrete: true, tags: {'collaboration'});
+      _expectNextUpdateAlone(editor, commits, 'one\n\ntwo');
+      expect(editor.pendingEditorState, isNull);
+    });
+
+    test('a transform that throws', () {
+      final (:editor, :commits) = _setUpCommits(
+        (e) => e.registerNodeTransform('text', (node) {
+          if (node.getTextContent() == 'boom') throw StateError('app bug');
+        }),
+      );
+      expect(
+        () => editor.update(
+          () => _textIn($getRoot().getFirstChild()).setTextContent('boom'),
+          discrete: true,
+        ),
+        _appBug,
+      );
+      expect(_textOf(editor.editorState), 'one\n\ntwo');
+      _expectNextUpdateAlone(editor, commits, 'one\n\ntwo');
+    });
+
+    test('a joined update that throws discards the update it is part of', () {
+      final (:editor, :commits) = _setUpCommits();
+      expect(
+        () => editor.update(() {
+          _textIn($getRoot().getFirstChild()).setTextContent('ONE');
+          editor.runUpdate(() {
+            _textIn($getRoot().getLastChild()).setTextContent('TWO');
+            throw StateError('app bug');
+          });
+        }, discrete: true),
+        _appBug,
+      );
+      expect(_textOf(editor.editorState), 'one\n\ntwo');
+      _expectNextUpdateAlone(editor, commits, 'one\n\ntwo');
+    });
+
+    test('an update batched after another one discards both', () async {
+      final (:editor, :commits) = _setUpCommits();
+      editor.update(
+        () => _textIn($getRoot().getFirstChild()).setTextContent('ONE'),
+      );
+      expect(
+        () => editor.update(() {
+          _textIn($getRoot().getLastChild()).setTextContent('TWO');
+          throw StateError('app bug');
+        }),
+        _appBug,
+      );
+      // The commit the first update scheduled finds nothing to commit.
+      await Future<void>.delayed(Duration.zero);
+      expect(_textOf(editor.editorState), 'one\n\ntwo');
+      expect(commits, isEmpty);
+      _expectNextUpdateAlone(editor, commits, 'one\n\ntwo');
+    });
+
+    test('an update listener that throws does not undo the commit', () {
+      final (:editor, commits: _) = _setUpCommits();
+      final remove = editor.registerUpdateListener(
+        (_) => throw StateError('listener bug'),
+      );
+      expect(
+        () => editor.update(
+          () => _textIn($getRoot().getFirstChild()).setTextContent('ONE'),
+          discrete: true,
+        ),
+        throwsA(isA<StateError>()),
+      );
+      remove();
+      expect(editor.pendingEditorState, isNull);
+      expect(_textOf(editor.editorState), 'ONE\n\ntwo');
     });
   });
 }
