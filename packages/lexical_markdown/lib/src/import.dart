@@ -209,11 +209,17 @@ const int _maxContentDepth = 2;
 /// [TextMatchTransformer.parsesInlineContent] — the ordinary recursion into a
 /// delimiter's body or the rest of the line is unbounded on purpose, because it
 /// always consumes input and therefore always terminates.
+///
+/// [before] and [after] are the characters around [text] in the line it was
+/// cut from, empty at the edge of the line. Whether a delimiter run opens or
+/// closes depends on its neighbours, and a cut must not change them.
 List<LexicalNode> _parseInline(
   String text,
   int format,
   MarkdownTransformers transformers, {
   int contentDepth = 0,
+  String before = '',
+  String after = '',
 }) {
   if (text.isEmpty) return const [];
 
@@ -258,13 +264,15 @@ List<LexicalNode> _parseInline(
       matchResult = null;
       continue;
     }
-    final open = _findOpen(text, transformer.tag, inSpan);
+    final open = _findOpen(text, transformer.tag, inSpan, before, after);
     if (open < 0 || open >= earliest) continue;
     final close = _findClose(
       text,
       transformer.tag,
       open + transformer.tag.length,
       inSpan,
+      before,
+      after,
     );
     // An unpaired delimiter is a literal asterisk, not a parse error.
     if (close < 0 || close == open + transformer.tag.length) continue;
@@ -298,6 +306,8 @@ List<LexicalNode> _parseInline(
           format | formatHit.format.bit,
           transformers,
           contentDepth: contentDepth,
+          before: _charBefore(text, innerStart, before),
+          after: _charAfter(text, innerEnd, after),
         ),
       );
     }
@@ -307,6 +317,8 @@ List<LexicalNode> _parseInline(
         format,
         transformers,
         contentDepth: contentDepth,
+        before: _charBefore(text, afterEnd, before),
+        after: after,
       ),
     );
     return result;
@@ -333,6 +345,8 @@ List<LexicalNode> _parseInline(
         format,
         transformers,
         contentDepth: contentDepth,
+        before: _charBefore(text, matchResult.end, before),
+        after: after,
       ),
     );
     return result;
@@ -358,11 +372,15 @@ void _parseContentOf(
     final text = child.getTextContent();
     if (text.isEmpty) continue;
 
+    // A label sits between brackets, which are punctuation to the runs at
+    // its edges.
     final parsed = _parseInline(
       text,
       child.getFormat(),
       transformers,
       contentDepth: contentDepth,
+      before: '[',
+      after: ']',
     );
     // Nothing in it was markdown: keep the node the rule made, with its escapes
     // resolved, rather than swapping it for an identical one.
@@ -418,40 +436,208 @@ RegExpMatch? _firstUnescapedMatch(RegExp regExp, String text) {
   return null;
 }
 
-/// Finds the first delimiter [tag] that is not escaped and not inside a code
-/// span.
-int _findOpen(String text, String tag, bool Function(int) inSpan) {
+/// Finds the first delimiter [tag] that is not escaped, not inside a code
+/// span, and in a run that can open emphasis.
+int _findOpen(
+  String text,
+  String tag,
+  bool Function(int) inSpan,
+  String before,
+  String after,
+) {
+  final character = tag.codeUnitAt(0);
   var index = text.indexOf(tag);
   while (index >= 0) {
-    if (!_isEscaped(text, index) && !inSpan(index)) return index;
+    if (!_isEscaped(text, index) && !inSpan(index)) {
+      final (start, end) = _runAround(text, index, character);
+      if (_flanking(text, start, end, before, after).canOpen) return index;
+      index = text.indexOf(tag, end);
+      continue;
+    }
     index = text.indexOf(tag, index + 1);
   }
   return -1;
 }
 
-/// Finds the delimiter that closes [tag], skipping ones that only open.
+/// Finds the delimiter that closes [tag] opened before [from].
 ///
-/// The subtlety is `***bold and italic***`: a naive search for the next `**`
-/// lands in the middle of the closing run and leaves an orphan `*`. A closing
-/// delimiter is one that sits at the **end** of its run of delimiter
-/// characters, which is exactly the rule that gets nesting right.
-int _findClose(String text, String tag, int from, bool Function(int) inSpan) {
+/// Runs of the same character in between open and close emphasis of their
+/// own, counted in characters as CommonMark pairs them: a closing run first
+/// closes what opened most recently, two characters at a time where both
+/// sides have them. The rest of the opening run is such an inner opener, so
+/// `***bold and italic***` closes at the last two of the three, and
+/// `*a **b***` closes at the last `*`.
+int _findClose(
+  String text,
+  String tag,
+  int from,
+  bool Function(int) inSpan,
+  String before,
+  String after,
+) {
   final character = tag.codeUnitAt(0);
-  var index = text.indexOf(tag, from);
-  while (index >= 0) {
-    var runEnd = index;
-    while (runEnd < text.length && text.codeUnitAt(runEnd) == character) {
-      runEnd++;
+  final openStart = _runAround(text, from - 1, character).$1;
+  var index = from;
+  while (index < text.length && text.codeUnitAt(index) == character) {
+    index++;
+  }
+  final opener = _flanking(text, openStart, index, before, after);
+  final own = (
+    length: index - openStart,
+    both: opener.canOpen && opener.canClose,
+  );
+  final inner = <({int left, int length, bool both})>[
+    if (index > from)
+      (left: index - from, length: index - openStart, both: own.both),
+  ];
+  while (index < text.length) {
+    if (text.codeUnitAt(index) != character ||
+        inSpan(index) ||
+        _isEscaped(text, index)) {
+      index++;
+      continue;
     }
-    if (index + tag.length == runEnd &&
-        !_isEscaped(text, index) &&
-        !inSpan(index)) {
-      return index;
+    var end = index;
+    while (end < text.length && text.codeUnitAt(end) == character) {
+      end++;
     }
-    index = text.indexOf(tag, index + 1);
+    final run = _flanking(text, index, end, before, after);
+    final closer = (length: end - index, both: run.canOpen && run.canClose);
+    var left = end - index;
+    if (run.canClose) {
+      while (left > 0) {
+        final match = inner.lastIndexWhere(
+          (o) => _canPair((length: o.length, both: o.both), closer),
+        );
+        if (match < 0) break;
+        // Openers between the closer and the one it pairs with stay text.
+        inner.removeRange(match + 1, inner.length);
+        final top = inner.last;
+        final use = top.left >= 2 && left >= 2 ? 2 : 1;
+        left -= use;
+        if (top.left == use) {
+          inner.removeLast();
+        } else {
+          inner.last = (
+            left: top.left - use,
+            length: top.length,
+            both: top.both,
+          );
+        }
+      }
+      if (left >= tag.length && _canPair(own, closer)) {
+        return index + (end - index - left);
+      }
+      if (run.canOpen && left > 0) {
+        inner.add((left: left, length: end - index, both: closer.both));
+      }
+    } else if (run.canOpen) {
+      inner.add((left: left, length: end - index, both: closer.both));
+    }
+    index = end;
   }
   return -1;
 }
+
+/// CommonMark's rule of three: when either run can both open and close, the
+/// two pair only if their lengths do not add up to a multiple of three,
+/// unless both are multiples of three themselves.
+bool _canPair(
+  ({int length, bool both}) opener,
+  ({int length, bool both}) closer,
+) =>
+    !((opener.both || closer.both) &&
+        (opener.length + closer.length) % 3 == 0 &&
+        !(opener.length % 3 == 0 && closer.length % 3 == 0));
+
+/// The run of [character] around [index]: an escaped first character is not
+/// part of it.
+(int, int) _runAround(String text, int index, int character) {
+  var start = index;
+  while (start > 0 &&
+      text.codeUnitAt(start - 1) == character &&
+      !_isEscaped(text, start - 1)) {
+    start--;
+  }
+  var end = index;
+  while (end < text.length && text.codeUnitAt(end) == character) {
+    end++;
+  }
+  return (start, end);
+}
+
+/// Whether the delimiter run `text[start, end)` can open and close emphasis.
+///
+/// CommonMark's flanking rules, with its Unicode classes (meta/lexical#9430):
+/// a run is left-flanking when what follows is not whitespace and is either
+/// not punctuation or comes after whitespace or punctuation, and
+/// right-flanking the other way round. `*` and `~` open when left-flanking
+/// and close when right-flanking; `_` in addition may not open or close
+/// inside a word, so `snake_case_name` stays as typed.
+({bool canOpen, bool canClose}) _flanking(
+  String text,
+  int start,
+  int end,
+  String before,
+  String after,
+) {
+  final previous = _charBefore(text, start, before);
+  final next = _charAfter(text, end, after);
+  final previousSpace = _isUnicodeWhitespace(previous);
+  final nextSpace = _isUnicodeWhitespace(next);
+  final previousPunctuation = _isUnicodePunctuation(previous);
+  final nextPunctuation = _isUnicodePunctuation(next);
+  final left =
+      !nextSpace && (!nextPunctuation || previousSpace || previousPunctuation);
+  final right =
+      !previousSpace && (!previousPunctuation || nextSpace || nextPunctuation);
+  if (text[start] == '_') {
+    return (
+      canOpen: left && (!right || previousPunctuation),
+      canClose: right && (!left || nextPunctuation),
+    );
+  }
+  return (canOpen: left, canClose: right);
+}
+
+/// The character before [index] in [text], whole even when it is two code
+/// units, or [edge] at the start.
+String _charBefore(String text, int index, String edge) {
+  if (index <= 0) return edge;
+  if (index >= 2 &&
+      _isLowSurrogate(text.codeUnitAt(index - 1)) &&
+      _isHighSurrogate(text.codeUnitAt(index - 2))) {
+    return text.substring(index - 2, index);
+  }
+  return text.substring(index - 1, index);
+}
+
+/// The character at [index] in [text], whole even when it is two code units,
+/// or [edge] at the end.
+String _charAfter(String text, int index, String edge) {
+  if (index >= text.length) return edge;
+  if (index + 1 < text.length &&
+      _isHighSurrogate(text.codeUnitAt(index)) &&
+      _isLowSurrogate(text.codeUnitAt(index + 1))) {
+    return text.substring(index, index + 2);
+  }
+  return text.substring(index, index + 1);
+}
+
+bool _isHighSurrogate(int unit) => unit >= 0xd800 && unit <= 0xdbff;
+bool _isLowSurrogate(int unit) => unit >= 0xdc00 && unit <= 0xdfff;
+
+/// CommonMark's Unicode whitespace: Zs, tab, line feed, form feed, carriage
+/// return — and the edge of the line, which counts as whitespace.
+bool _isUnicodeWhitespace(String character) =>
+    character.isEmpty || _unicodeWhitespace.hasMatch(character);
+
+/// CommonMark 0.31's Unicode punctuation: general category P or S.
+bool _isUnicodePunctuation(String character) =>
+    character.isNotEmpty && _unicodePunctuation.hasMatch(character);
+
+final RegExp _unicodeWhitespace = RegExp(r'^[\p{Zs}\t\n\f\r]$', unicode: true);
+final RegExp _unicodePunctuation = RegExp(r'^[\p{P}\p{S}]$', unicode: true);
 
 /// Whether [transformer] is the code-span rule, whose delimiters are runs of
 /// backticks of any length rather than one fixed tag.
