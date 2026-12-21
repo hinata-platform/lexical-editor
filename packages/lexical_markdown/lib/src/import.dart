@@ -224,7 +224,7 @@ List<LexicalNode> _parseInline(
   RegExpMatch? matchResult;
 
   for (final transformer in transformers.textMatches) {
-    final match = transformer.regExp.firstMatch(text);
+    final match = _firstUnescapedMatch(transformer.regExp, text);
     if (match == null || match.start >= earliest) continue;
     earliest = match.start;
     matchHit = transformer;
@@ -372,6 +372,23 @@ bool _isEscaped(String text, int index) {
     count++;
   }
   return count.isOdd;
+}
+
+/// The first match of [regExp] in [text] whose first character is not
+/// escaped by a backslash.
+///
+/// Upstream: meta/lexical#9481. `\[x](y)` is the text `[x](y)`, not a
+/// backslash and a link.
+RegExpMatch? _firstUnescapedMatch(RegExp regExp, String text) {
+  var from = 0;
+  while (from <= text.length) {
+    final matches = regExp.allMatches(text, from).iterator;
+    if (!matches.moveNext()) return null;
+    final match = matches.current;
+    if (!_isEscaped(text, match.start)) return match;
+    from = match.start + 1;
+  }
+  return null;
 }
 
 /// Finds the first delimiter [tag] that is not escaped.

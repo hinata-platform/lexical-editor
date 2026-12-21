@@ -2,6 +2,7 @@
 library;
 
 import 'package:lexical_core/lexical_core.dart';
+import 'package:lexical_link/lexical_link.dart';
 
 import 'transformers.dart';
 
@@ -104,7 +105,11 @@ String _exportInline(ElementNode element, MarkdownTransformers transformers) {
 
     final text = isCode
         ? _codeSpan(raw, transformers)
-        : raw.replaceAllMapped(_markup, (match) => '\\${match[0]}');
+        : _escapeBrackets(
+            raw.replaceAllMapped(_markup, (match) => '\\${match[0]}'),
+            child,
+            element,
+          );
     if (!holdsMarker && !isCode) {
       buffer.write(text);
       continue;
@@ -183,6 +188,115 @@ String _codeSpan(String text, MarkdownTransformers transformers) {
       )
       .tag;
   return '$tag$text$tag';
+}
+
+/// Stands for exported text after a node that is not known to be text — a
+/// decorator, say — where a `]` could be followed by anything.
+const String _unknown = '\u0002';
+
+/// The first character exported after [node] in its element, as far as a
+/// bracket in [node] is concerned: the next text, `[` for a link, the end of
+/// the block as nothing, and [_unknown] for anything else.
+String _nextChar(TextNode node) {
+  final next = node.getNextSibling();
+  if (next == null) return '';
+  if (next is TextNode) {
+    final text = next.getTextContent();
+    return text.isEmpty ? _nextChar(next) : text[0];
+  }
+  if (next is LineBreakNode) return '\n';
+  if (next is LinkNode) return '[';
+  return _unknown;
+}
+
+/// Whether [node] starts a line of its block, where a `[` may open a link
+/// reference definition or a task marker.
+bool _startsLine(TextNode node, ElementNode element) {
+  if (element is LinkNode || element.isInline) return false;
+  final previous = node.getPreviousSibling();
+  return previous == null || previous is LineBreakNode;
+}
+
+/// [text] with the brackets escaped that would otherwise read as markup.
+///
+/// Upstream: meta/lexical#9481, meta/lexical#9600. A bracket is escaped only
+/// where it would start a link, a link reference definition or a task item,
+/// so `[1]` and `array[0]` go out as typed. The escape is a numeric
+/// character reference rather than a backslash, as upstream writes it,
+/// because a reference does not change the flanking of a marker beside it.
+///
+/// Inside a link label an unmatched bracket is escaped, and a matched pair
+/// that would read as a link of its own.
+///
+/// Brackets are looked at within one text node, with the character that
+/// follows it; upstream also follows a label across formatted runs.
+String _escapeBrackets(String text, TextNode node, ElementNode element) {
+  if (!text.contains('[') && !text.contains(']')) return text;
+  final escaped = <int>{};
+  final after = _nextChar(node);
+  String next(int index) => index + 1 < text.length ? text[index + 1] : after;
+
+  if (element is LinkNode) {
+    final openers = <int>[];
+    for (var index = 0; index < text.length; index++) {
+      if (text[index] == '[') {
+        openers.add(index);
+      } else if (text[index] == ']') {
+        if (openers.isEmpty) {
+          escaped.add(index);
+        } else {
+          final opener = openers.removeLast();
+          if (next(index) == '(' || next(index) == _unknown) {
+            escaped
+              ..add(opener)
+              ..add(index);
+          }
+        }
+      }
+    }
+    escaped.addAll(openers);
+  } else {
+    final atLineStart = _startsLine(node, element);
+    var lineStart = atLineStart;
+    var opener = -1;
+    var openerAtLineStart = false;
+    for (var index = 0; index < text.length; index++) {
+      final character = text[index];
+      if (character == ']') {
+        final following = next(index);
+        final distance = opener < 0 ? -1 : index - opener;
+        final opensLine = opener >= 0 && openerAtLineStart;
+        final isTaskMarker =
+            distance == 1 ||
+            (distance == 2 && RegExp(r'^[ xX]$').hasMatch(text[opener + 1]));
+        if (following == '(' ||
+            following == _unknown ||
+            (opensLine && following == ':') ||
+            (opensLine &&
+                RegExp(r'^\s$').hasMatch(following) &&
+                isTaskMarker)) {
+          escaped.add(index);
+        }
+      } else if (character == '[') {
+        opener = index;
+        openerAtLineStart = lineStart;
+      }
+      if (character == '\n') {
+        lineStart = true;
+      } else if (character != ' ' && character != '\t') {
+        lineStart = false;
+      }
+    }
+  }
+
+  if (escaped.isEmpty) return text;
+  final buffer = StringBuffer();
+  for (var index = 0; index < text.length; index++) {
+    buffer.write(
+      escaped.contains(index) ? '&#${text.codeUnitAt(index)};' : text[index],
+    );
+  }
+  return buffer.toString();
 }
 
 /// What text has to escape to come back as itself: the format delimiters and

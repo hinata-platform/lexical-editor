@@ -149,21 +149,41 @@ final ElementTransformer codeTransformer = ElementTransformer(
   },
 );
 
-/// `[label](url)`.
+/// `[label](url)`, `[label](<url with spaces>)` and `[label](url "title")`.
 ///
 /// The label is markdown in its own right — CommonMark reads
 /// `[ein *kursiver* Link](url)` as a link holding emphasis — so it is parsed
 /// rather than taken as characters.
+///
+/// Upstream: meta/lexical#9093, meta/lexical#9464. The pattern is upstream's:
+/// a destination is either pointy (`<…>`, which may hold spaces) or raw,
+/// where it may hold escapes and parentheses balanced up to three deep, as a
+/// Wikipedia URL needs; a title comes in any of its three spellings. A label
+/// may hold brackets balanced up to three deep but no unmatched one, so in
+/// `[h[ello](u)` only `[ello](u)` is the link and `[h` stays text, with
+/// whatever format is around it.
 final TextMatchTransformer linkTransformer = TextMatchTransformer(
-  regExp: RegExp(r'\[([^\]]*)\]\(([^)\s]+)(?:\s+"([^"]*)")?\)'),
+  regExp: RegExp(
+    r'\[((?:\\[\s\S]|[^\[\]\\]'
+    r'|\[(?:\\[\s\S]|[^\[\]\\]'
+    r'|\[(?:\\[\s\S]|[^\[\]\\]'
+    r'|\[(?:\\[\s\S]|[^\[\]\\])*\])*\])*\])+)\]'
+    r'\(\s*(?:(?:<((?:\\[^\n\r]|[^<>\n\r\\])*)>'
+    r'|((?!<)(?:\\[^\s]|\\(?=\s)'
+    r'|\((?:\\[^\s]|[^\s()\\]|\((?:\\[^\s]|[^\s()\\]'
+    r'|\((?:\\[^\s]|[^\s()\\])*\))*\))*\)|[^\s()\\])+))'
+    r'(?:\s+(?:"((?:\\[\s\S]|[^"\\])*)"'
+    "|'((?:\\\\[\\s\\S]|[^'\\\\])*)'"
+    r'|\(((?:\\[\s\S]|[^()\\])*)\)))?\s*)?\)',
+  ),
   parsesInlineContent: true,
   replace: (match, format) {
     // A destination and a title take backslash escapes like any text does.
-    final url = unescapeMarkdown(match.group(2)!);
     // Scheme validation happens where the link is made tappable, not here:
     // rewriting it would break the round trip, and a document is allowed to
     // contain a link this application will refuse to open.
-    final title = match.group(3);
+    final url = unescapeMarkdown(match.group(2) ?? match.group(3) ?? '');
+    final title = match.group(4) ?? match.group(5) ?? match.group(6);
     final link = $createLinkNode(
       url,
       title: title == null ? null : unescapeMarkdown(title),
@@ -175,10 +195,39 @@ final TextMatchTransformer linkTransformer = TextMatchTransformer(
   export: (node, exportChildren) {
     if (node is! LinkNode) return null;
     final title = node.title;
-    final suffix = title == null || title.isEmpty ? '' : ' "$title"';
-    return '[${exportChildren(node)}](${node.url}$suffix)';
+    final suffix = title == null || title.isEmpty
+        ? ''
+        : ' "${_escapeLinkPart(title, RegExp(r'[\\"]'))}"';
+    return '[${exportChildren(node)}](${_linkDestination(node.url)}$suffix)';
   },
 );
+
+/// [url] written so that it reads back as itself.
+///
+/// Upstream: meta/lexical#9464. A URL holding whitespace or a control
+/// character, or none at all, goes in the pointy form, where `<`, `>` and a
+/// backslash are syntax. Everywhere else it is written raw, where a
+/// parenthesis would close it early, a backslash would start an escape, and a
+/// `<` in first place would make it pointy.
+String _linkDestination(String url) =>
+    url.isEmpty || RegExp(r'[\s\x00-\x1f\x7f]').hasMatch(url)
+    ? '<${_escapeLinkPart(url, RegExp(r'[\\<>]'))}>'
+    : _escapeLinkPart(url, RegExp(r'[\\()]|^<'));
+
+/// Upstream's `escapeLinkPart`: an `&` that would start a character
+/// reference goes out as `&#38;`, every match of [syntax] and every backtick
+/// get a backslash, and a line ending becomes a character reference.
+String _escapeLinkPart(String value, RegExp syntax) => value
+    .replaceAll(
+      RegExp(r'&(?=#\d+;|#[Xx][\dA-Fa-f]+;|[A-Za-z][\dA-Za-z]*;)'),
+      '&#38;',
+    )
+    .replaceAllMapped(syntax, (match) => '\\${match[0]}')
+    .replaceAll('`', r'\`')
+    .replaceAllMapped(
+      RegExp(r'[\r\n]'),
+      (match) => '&#${match[0]!.codeUnitAt(0)};',
+    );
 
 /// Bold, italic, strikethrough and inline code.
 ///
