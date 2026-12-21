@@ -172,6 +172,19 @@ class _EditorReadingTextNode extends TextNode {
   };
 }
 
+/// An element whose text is not its children's, as a node that renders a
+/// placeholder does.
+class _CustomTextElementNode extends ElementNode {
+  @override
+  String get type => 'custom-text-element';
+
+  @override
+  _CustomTextElementNode clone() => _CustomTextElementNode();
+
+  @override
+  String getTextContent() => '[custom]';
+}
+
 void main() {
   group('ElementNode.splice', () {
     // Upstream: facebook/lexical#8916
@@ -1081,6 +1094,33 @@ void main() {
         expect(text.isAttached, isFalse);
         expect($getNodeByKey(text.key), isNull);
       }, discrete: true);
+    });
+  });
+
+  // Upstream: facebook/lexical#9260
+  group('an element with its own text content', () {
+    test('its size and the document text follow getTextContent', () {
+      final editor = LexicalEditor(
+        nodes: [
+          NodeSpec<_CustomTextElementNode>(
+            type: 'custom-text-element',
+            create: _CustomTextElementNode.new,
+          ),
+        ],
+      );
+      editor.update(() {
+        $getRoot().appendAll([
+          _CustomTextElementNode()
+            ..append($createParagraphNode()..append($createTextNode('hidden'))),
+          $createParagraphNode()..append($createTextNode('after')),
+        ]);
+      }, discrete: true);
+      editor.read(() {
+        final custom = $getRoot().getFirstChild()!;
+        expect(custom.getTextContentSize(), '[custom]'.length);
+        expect($getRoot().getTextContent(), '[custom]\n\nafter');
+        expect($getRoot().getTextContentSize(), '[custom]\n\nafter'.length);
+      });
     });
   });
 }
