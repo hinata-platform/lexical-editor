@@ -112,18 +112,6 @@ void main() {
       ('a**b**', [('a', 'plain'), ('b', 'bold')]),
       ('**a**b', [('a', 'bold'), ('b', 'plain')]),
       ('snake_case_word', [('snake_case_word', 'plain')]),
-      (
-        '$_eAcute**$_here**',
-        [('$_eAcute**', 'plain'), ('here', 'plain'), ('**', 'plain')],
-      ),
-      (
-        '$_cyrillicBe**$_here**',
-        [('$_cyrillicBe**', 'plain'), ('here', 'plain'), ('**', 'plain')],
-      ),
-      // An emoji is a symbol, and is read whole although it is two UTF-16
-      // code units.
-      ('a**$_grinning**', [('a**$_grinning**', 'plain')]),
-      ('**$_grinning**a', [('**$_grinning**a', 'plain')]),
     ];
     for (final (markdown, runs) in cases) {
       test('imports "$markdown"', () => expect(_runs(markdown), runs));
@@ -152,15 +140,49 @@ void main() {
       // An asterisk may open and close inside a word.
       ('foo*bar*', [('foo', 'plain'), ('bar', 'italic')]),
       ('2*3*4', [('2', 'plain'), ('3', 'italic'), ('4', 'plain')]),
-      // A run with whitespace after it opens nothing.
-      ('a * b * c', [('a * b * c', 'plain')]),
       // A run of the same delimiter nests rather than closing early.
       (
         '*a **b** c*',
         [('a ', 'italic'), ('b', 'bold italic'), (' c', 'italic')],
       ),
-      ('**[a](u)**x', [('**', 'plain'), ('a', 'plain'), ('**x', 'plain')]),
       ('__init__', [('init', 'bold')]),
+    ];
+    for (final (markdown, runs) in cases) {
+      test('imports "$markdown"', () => expect(_runs(markdown), runs));
+    }
+  });
+
+  // CommonMark, and Lexical 0.54, read the `*` runs of these lines as text:
+  // each one sits between a letter and punctuation, or beside whitespace.
+  // Earlier versions of this package wrote exactly such lines for formatted
+  // text, `**Hallo **Welt` for bold `Hallo ` before `Welt`, and read them as
+  // formatted. Documents stored that way keep their formatting: a line whose
+  // `*` and `~` runs stay unpaired under CommonMark's rules is read as those
+  // versions read it when that pairs more of them. Markdown written now never
+  // needs it (see punctuation_test.dart).
+  group('lines written by earlier versions read as they did', () {
+    final cases = <(String, List<(String, String)>)>[
+      ('**Hallo **Welt', [('Hallo ', 'bold'), ('Welt', 'plain')]),
+      ('Hallo** Welt**', [('Hallo', 'plain'), (' Welt', 'bold')]),
+      (
+        'x* kursiv *y',
+        [('x', 'plain'), (' kursiv ', 'italic'), ('y', 'plain')],
+      ),
+      ('**Ende.**Weiter', [('Ende.', 'bold'), ('Weiter', 'plain')]),
+      ('$_eAcute**$_here**', [(_eAcute, 'plain'), ('here', 'bold')]),
+      ('$_cyrillicBe**$_here**', [(_cyrillicBe, 'plain'), ('here', 'bold')]),
+      ('a**$_grinning**', [('a', 'plain'), (_grinning, 'bold')]),
+      ('**$_grinning**a', [(_grinning, 'bold'), ('a', 'plain')]),
+      ('a * b * c', [('a ', 'plain'), (' b ', 'italic'), (' c', 'plain')]),
+      ('**[a](u)**x', [('a', 'bold'), ('x', 'plain')]),
+      ('a**“b”**c', [('a', 'plain'), ('“b”', 'bold'), ('c', 'plain')]),
+      ('**y“\ufe00**b', [('y“\ufe00', 'bold'), ('b', 'plain')]),
+      (
+        'x **(b)**\u{e0100}',
+        [('x ', 'plain'), ('(b)', 'bold'), ('\u{e0100}', 'plain')],
+      ),
+      // `_` was never written for a format, and stays as CommonMark reads it.
+      ('snake_case_name', [('snake_case_name', 'plain')]),
     ];
     for (final (markdown, runs) in cases) {
       test('imports "$markdown"', () => expect(_runs(markdown), runs));

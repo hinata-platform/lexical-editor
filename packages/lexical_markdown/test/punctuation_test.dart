@@ -72,14 +72,11 @@ void main() {
       ('~~你好。~~세계', [('你好。', _strike), ('세계', 0)]),
       // An ideographic variation selector before a marker counts as CJK.
       ('葛\u{e0100}**(a)**', [('葛\u{e0100}', 0), ('(a)', _bold)]),
-      // After a marker, it does not.
-      ('x **(b)**\u{e0100}', [('x **(b)**\u{e0100}', 0)]),
       // Before a marker, a variation selector reads as what it varies.
       ('a“\ufe00**(b)**', [('a“\ufe00', 0), ('(b)', _bold)]),
       // U+FE01 asks a quotation mark to show full width, as CJK punctuation;
       // another selector leaves it punctuation that is not CJK.
       ('**y“\ufe01**b', [('y“\ufe01', _bold), ('b', 0)]),
-      ('**y“\ufe00**b', [('**y“\ufe00**b', 0)]),
       // A selector after a character outside the Basic Multilingual Plane
       // varies all of it.
       ('\u{20000}\ufe0e**(y**', [('\u{20000}\ufe0e', 0), ('(y', _bold)]),
@@ -91,7 +88,6 @@ void main() {
       ),
       ('~~a.\ufe00~~', [('a.\ufe00', _strike)]),
       ('__「a」__世', [('__「a」__世', 0)]),
-      ('a**“b”**c', [('a**“b”**c', 0)]),
       // U+1100, the first Hangul jamo, is CJK.
       ('x **(b)**\u1100', [('x ', 0), ('(b)', _bold), ('\u1100', 0)]),
     ];

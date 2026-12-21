@@ -62,7 +62,7 @@ void $convertFromMarkdown(
 List<LexicalNode> $parseMarkdownInline(
   String markdown, {
   MarkdownTransformers transformers = const MarkdownTransformers(),
-}) => _parseInline(markdown, 0, transformers);
+}) => _parseLine(markdown, 0, transformers);
 
 /// An opening code fence: its indentation, the run of backticks, the
 /// language (the first word of the info string) and whatever follows it.
@@ -183,7 +183,7 @@ void _appendLine(
     root.append(block);
     // The rule reads the captured content itself, so it decides which group
     // carries text and which carries structure.
-    final children = _parseInline(
+    final children = _parseLine(
       match.groupCount >= 1 ? (match.group(match.groupCount) ?? '') : line,
       0,
       transformers,
@@ -194,7 +194,101 @@ void _appendLine(
 
   final paragraph = $createParagraphNode();
   root.append(paragraph);
-  paragraph.appendAll(_parseInline(line, 0, transformers));
+  paragraph.appendAll(_parseLine(line, 0, transformers));
+}
+
+/// Parses [text], a line or the part of one a rule captured, as inline
+/// markdown.
+///
+/// Markdown written by earlier versions of this package put the whitespace
+/// at the edge of a format inside its markers, `**Hallo **Welt`, and wrote
+/// a marker between a letter and punctuation as is, `**Ende.**Weiter`. A
+/// CommonMark reader, and Lexical 0.54, reads those markers as text. Such a
+/// line is read again with `*` and `~` paired as those versions paired
+/// them, and that reading is kept when it leaves fewer of them unpaired.
+/// Markdown written now pairs under CommonMark's rules and never needs it.
+List<LexicalNode> _parseLine(
+  String text,
+  int format,
+  MarkdownTransformers transformers, {
+  int contentDepth = 0,
+  String before = '',
+  String after = '',
+}) {
+  final strict = _parseInline(
+    text,
+    format,
+    transformers,
+    contentDepth: contentDepth,
+    before: before,
+    after: after,
+  );
+  final left = _unpairedMarkers(strict);
+  if (left == 0) return strict;
+  final asBefore = _parseInline(
+    text,
+    format,
+    transformers,
+    contentDepth: contentDepth,
+    before: before,
+    after: after,
+    legacy: true,
+  );
+  return _unpairedMarkers(asBefore) < left ? asBefore : strict;
+}
+
+/// How many `*` and `~` characters [nodes] hold as text outside code.
+int _unpairedMarkers(List<LexicalNode> nodes) {
+  var count = 0;
+  void walk(LexicalNode node) {
+    if (node is TextNode) {
+      if (node.hasFormat(TextFormat.code)) return;
+      for (final unit in node.getTextContent().codeUnits) {
+        if (unit == 0x2a || unit == 0x7e) count++;
+      }
+    } else if (node is ElementNode) {
+      node.children.forEach(walk);
+    }
+  }
+
+  nodes.forEach(walk);
+  return count;
+}
+
+/// The first [tag] that is not escaped or inside a code span, as earlier
+/// versions of this package found an opening delimiter.
+int _findOpenAsBefore(String text, String tag, bool Function(int) inSpan) {
+  var index = text.indexOf(tag);
+  while (index >= 0) {
+    if (!_isEscaped(text, index) && !inSpan(index)) return index;
+    index = text.indexOf(tag, index + 1);
+  }
+  return -1;
+}
+
+/// The first [tag] after [from] that ends its run of delimiter characters,
+/// as earlier versions of this package found a closing delimiter.
+int _findCloseAsBefore(
+  String text,
+  String tag,
+  int from,
+  bool Function(int) inSpan,
+) {
+  final character = tag.codeUnitAt(0);
+  var index = text.indexOf(tag, from);
+  while (index >= 0) {
+    var runEnd = index;
+    while (runEnd < text.length && text.codeUnitAt(runEnd) == character) {
+      runEnd++;
+    }
+    if (index + tag.length == runEnd &&
+        !_isEscaped(text, index) &&
+        !inSpan(index)) {
+      return index;
+    }
+    index = text.indexOf(tag, index + 1);
+  }
+  return -1;
 }
 
 /// How deep a rule's own content may itself be parsed as markdown.
@@ -222,6 +316,7 @@ List<LexicalNode> _parseInline(
   int contentDepth = 0,
   String before = '',
   String after = '',
+  bool legacy = false,
 }) {
   final result = <LexicalNode>[];
   // The rest of the line after a hit is parsed by the next turn of this loop
@@ -311,16 +406,26 @@ List<LexicalNode> _parseInline(
         matchResult = null;
         continue;
       }
-      final open = _findOpen(text, transformer.tag, inSpan, before, after);
+      final pairsAsBefore = legacy && !transformer.tag.startsWith('_');
+      final open = pairsAsBefore
+          ? _findOpenAsBefore(text, transformer.tag, inSpan)
+          : _findOpen(text, transformer.tag, inSpan, before, after);
       if (open < 0 || open >= earliest) continue;
-      final close = _findClose(
-        text,
-        transformer.tag,
-        open + transformer.tag.length,
-        inSpan,
-        before,
-        after,
-      );
+      final close = pairsAsBefore
+          ? _findCloseAsBefore(
+              text,
+              transformer.tag,
+              open + transformer.tag.length,
+              inSpan,
+            )
+          : _findClose(
+              text,
+              transformer.tag,
+              open + transformer.tag.length,
+              inSpan,
+              before,
+              after,
+            );
       // An unpaired delimiter is a literal asterisk, not a parse error.
       if (close < 0 || close == open + transformer.tag.length) continue;
       earliest = open;
@@ -353,6 +458,7 @@ List<LexicalNode> _parseInline(
             contentDepth: contentDepth,
             before: _flankingEdge(text, innerStart, before),
             after: _charAfter(text, innerEnd, after),
+            legacy: legacy,
           ),
         );
       }
@@ -405,7 +511,7 @@ void _parseContentOf(
 
     // A label sits between brackets, which are punctuation to the runs at
     // its edges.
-    final parsed = _parseInline(
+    final parsed = _parseLine(
       text,
       child.getFormat(),
       transformers,
