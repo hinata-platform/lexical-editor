@@ -22,6 +22,20 @@ List<NodeKey> _childKeys(ElementNode element) => [
   for (final child in element.children) child.key,
 ];
 
+/// A text node reference captured in the seeding update. From the next
+/// update on it is the previous version of the node — the reference a
+/// listener or a plugin holds across updates.
+TextNode _seedStaleTextNode(LexicalEditor editor) {
+  late TextNode text;
+  editor.update(() {
+    text = $createTextNode('a');
+    $getRoot()
+      ..clear()
+      ..append($createParagraphNode()..append(text));
+  }, discrete: true);
+  return text;
+}
+
 void main() {
   group('ElementNode.splice', () {
     // Upstream: facebook/lexical#8916
@@ -102,6 +116,42 @@ void main() {
         expect(paragraph.getFirstChild()!.getTextContent(), 'bar');
         expect(assertTreeIntegrity($getRoot()), isTrue);
       }, discrete: true);
+    });
+  });
+
+  // Upstream: facebook/lexical#9162
+  group('TextNode stale state readers', () {
+    test('setTextContent can restore the original text through a stale '
+        'reference', () {
+      final editor = LexicalEditor();
+      final text = _seedStaleTextNode(editor);
+      editor.update(() {
+        text
+          ..setTextContent('b')
+          ..setTextContent('a');
+      }, discrete: true);
+      expect(editor.read(text.getTextContent), 'a');
+    });
+
+    test('setMode can restore the original mode through a stale reference', () {
+      final editor = LexicalEditor();
+      final text = _seedStaleTextNode(editor);
+      editor.update(() {
+        text
+          ..setMode(TextMode.token)
+          ..setMode(TextMode.normal);
+      }, discrete: true);
+      expect(editor.read(text.getMode), TextMode.normal);
+    });
+
+    test('isSimpleText reflects the latest mode', () {
+      final editor = LexicalEditor();
+      final text = _seedStaleTextNode(editor);
+      editor.update(() => text.setMode(TextMode.token), discrete: true);
+      editor.read(() {
+        expect(text.isToken, isTrue);
+        expect(text.isSimpleText, isFalse);
+      });
     });
   });
 }

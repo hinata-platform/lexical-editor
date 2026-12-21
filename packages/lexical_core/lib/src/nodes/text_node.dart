@@ -211,7 +211,8 @@ class TextNode extends LexicalNode {
   /// Subclasses (hashtags, code highlights) are not simple text even when
   /// their fields are identical, because merging them would change their
   /// type.
-  bool get isSimpleText => type == 'text' && modeInternal == TextMode.normal;
+  bool get isSimpleText =>
+      type == 'text' && getLatest<TextNode>().modeInternal == TextMode.normal;
 
   /// Whether formatting and styling may change this node.
   ///
