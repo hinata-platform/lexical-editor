@@ -7,18 +7,23 @@
   "type": "module",
   "scripts": {
     "generate": "node gen_fixtures.mjs --generate ../../packages/lexical_core/test/fixtures",
-    "check": "node gen_fixtures.mjs --check ../../packages/lexical_core/test/fixtures"
+    "check": "node gen_fixtures.mjs --check ../../packages/lexical_core/test/fixtures",
+    "property": "node gen_property.mjs --generate ../../packages/lexical_conformance/test/property/corpus.jsonl.gz",
+    "property:check": "node gen_property.mjs --check ../../packages/lexical_conformance/test/property/corpus.jsonl.gz"
   },
   "dependencies": {
-    "@lexical/code": "0.48.0",
-    "@lexical/hashtag": "0.48.0",
-    "@lexical/headless": "0.48.0",
-    "@lexical/link": "0.48.0",
-    "@lexical/list": "0.48.0",
-    "@lexical/mark": "0.48.0",
-    "@lexical/overflow": "0.48.0",
-    "@lexical/rich-text": "0.48.0",
-    "@lexical/table": "0.48.0",
-    "lexical": "0.48.0"
+    "@lexical/code": "0.54.0",
+    "@lexical/extension": "0.54.0",
+    "@lexical/fast-check": "0.54.0",
+    "@lexical/hashtag": "0.54.0",
+    "@lexical/headless": "0.54.0",
+    "@lexical/link": "0.54.0",
+    "@lexical/list": "0.54.0",
+    "@lexical/mark": "0.54.0",
+    "@lexical/overflow": "0.54.0",
+    "@lexical/rich-text": "0.54.0",
+    "@lexical/table": "0.54.0",
+    "fast-check": "5.0.1",
+    "lexical": "0.54.0"
   }
 }

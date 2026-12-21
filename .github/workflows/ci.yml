@@ -158,3 +158,7 @@ jobs:
       - name: Check fixtures are a fixed point
         working-directory: tool/fixtures
         run: node gen_fixtures.mjs --check ../../packages/lexical_core/test/fixtures
+
+      - name: Check the property corpus is what upstream produces
+        working-directory: tool/fixtures
+        run: node gen_property.mjs --check ../../packages/lexical_conformance/test/property/corpus.jsonl.gz
