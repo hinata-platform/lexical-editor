@@ -87,6 +87,9 @@ String _exportInline(ElementNode element, MarkdownTransformers transformers) {
     }
 
     final raw = child.getTextContent();
+    // An empty run writes nothing; as code it would write a pair of
+    // backticks that read back as text.
+    if (raw.isEmpty) continue;
     final isCode = child.hasFormat(TextFormat.code);
     final holdsMarker = raw.trim().isNotEmpty;
     // One delimiter per format: `**` and `__` both mean bold, and writing
@@ -175,19 +178,40 @@ bool _continues(TextNode node, TextFormat format) {
   return false;
 }
 
-/// [text] as a code span, delimited by the code transformer's tag.
+/// [text] as a code span.
+///
+/// Upstream's `getCodeSpanDelimiter` (meta/lexical#9488): the fence is one
+/// backtick longer than the longest run of them in the code, and the code is
+/// padded with a space on each side when it holds a backtick or when a reader
+/// would otherwise strip the space at each of its ends — but not when it is
+/// only spaces, which a reader keeps as they are.
+///
+/// A code rule with a tag that is not made of backticks keeps its own tag.
 String _codeSpan(String text, MarkdownTransformers transformers) {
-  final tag = transformers.textFormats
-      .firstWhere(
-        (transformer) => transformer.format == TextFormat.code,
-        orElse: () => const TextFormatTransformer(
-          tag: '`',
-          format: TextFormat.code,
-          literal: true,
-        ),
-      )
-      .tag;
-  return '$tag$text$tag';
+  final rule = transformers.textFormats.firstWhere(
+    (transformer) => transformer.format == TextFormat.code,
+    orElse: () => const TextFormatTransformer(
+      tag: '`',
+      format: TextFormat.code,
+      literal: true,
+    ),
+  );
+  if (rule.tag.isEmpty || rule.tag.split('').any((c) => c != '`')) {
+    return '${rule.tag}$text${rule.tag}';
+  }
+  var longest = 0;
+  for (final run in RegExp('`+').allMatches(text)) {
+    final length = run.end - run.start;
+    if (length > longest) longest = length;
+  }
+  final fence = '`' * (longest + 1);
+  final pad =
+      text.isEmpty ||
+      text.contains('`') ||
+      (RegExp(r'^\s').hasMatch(text) &&
+          RegExp(r'\s$').hasMatch(text) &&
+          RegExp('[^ ]').hasMatch(text));
+  return pad ? '$fence $text $fence' : '$fence$text$fence';
 }
 
 /// Stands for exported text after a node that is not known to be text — a

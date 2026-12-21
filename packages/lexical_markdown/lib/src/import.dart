@@ -219,9 +219,21 @@ List<LexicalNode> _parseInline(
 
   var earliest = text.length;
   TextFormatTransformer? formatHit;
-  var formatEnd = -1;
+  // Where the content of the format hit starts and ends, and where the text
+  // after its closing delimiter starts.
+  var innerStart = -1;
+  var innerEnd = -1;
+  var afterEnd = -1;
   TextMatchTransformer? matchHit;
   RegExpMatch? matchResult;
+
+  // Code spans bind tighter than anything else inline: a `*` inside one is
+  // an asterisk, and cannot close the emphasis it sits in.
+  final spans = transformers.textFormats.any(_isCodeSpanRule)
+      ? _scanCodeSpans(text)
+      : const <_CodeSpan>[];
+  bool inSpan(int index) =>
+      spans.any((span) => index >= span.start && index < span.end);
 
   for (final transformer in transformers.textMatches) {
     final match = _firstUnescapedMatch(transformer.regExp, text);
@@ -234,18 +246,33 @@ List<LexicalNode> _parseInline(
 
   for (final transformer in transformers.textFormats) {
     if ((format & transformer.format.bit) != 0) continue;
-    final open = _findOpen(text, transformer.tag);
+    if (_isCodeSpanRule(transformer)) {
+      if (spans.isEmpty || spans.first.start >= earliest) continue;
+      final span = spans.first;
+      earliest = span.start;
+      formatHit = transformer;
+      innerStart = span.contentStart;
+      innerEnd = span.contentEnd;
+      afterEnd = span.end;
+      matchHit = null;
+      matchResult = null;
+      continue;
+    }
+    final open = _findOpen(text, transformer.tag, inSpan);
     if (open < 0 || open >= earliest) continue;
     final close = _findClose(
       text,
       transformer.tag,
       open + transformer.tag.length,
+      inSpan,
     );
     // An unpaired delimiter is a literal asterisk, not a parse error.
     if (close < 0 || close == open + transformer.tag.length) continue;
     earliest = open;
     formatHit = transformer;
-    formatEnd = close;
+    innerStart = open + transformer.tag.length;
+    innerEnd = close;
+    afterEnd = close + transformer.tag.length;
     matchHit = null;
     matchResult = null;
   }
@@ -256,7 +283,7 @@ List<LexicalNode> _parseInline(
     if (earliest > 0) {
       result.add(_text(text.substring(0, earliest), format));
     }
-    final inner = text.substring(earliest + formatHit.tag.length, formatEnd);
+    final inner = text.substring(innerStart, innerEnd);
     if (formatHit.literal) {
       // A code span is the characters between the backticks, exactly. Parsing
       // emphasis in there invents formatting nobody wrote and exports as
@@ -276,7 +303,7 @@ List<LexicalNode> _parseInline(
     }
     result.addAll(
       _parseInline(
-        text.substring(formatEnd + formatHit.tag.length),
+        text.substring(afterEnd),
         format,
         transformers,
         contentDepth: contentDepth,
@@ -391,11 +418,12 @@ RegExpMatch? _firstUnescapedMatch(RegExp regExp, String text) {
   return null;
 }
 
-/// Finds the first delimiter [tag] that is not escaped.
-int _findOpen(String text, String tag) {
+/// Finds the first delimiter [tag] that is not escaped and not inside a code
+/// span.
+int _findOpen(String text, String tag, bool Function(int) inSpan) {
   var index = text.indexOf(tag);
   while (index >= 0) {
-    if (!_isEscaped(text, index)) return index;
+    if (!_isEscaped(text, index) && !inSpan(index)) return index;
     index = text.indexOf(tag, index + 1);
   }
   return -1;
@@ -407,7 +435,7 @@ int _findOpen(String text, String tag) {
 /// lands in the middle of the closing run and leaves an orphan `*`. A closing
 /// delimiter is one that sits at the **end** of its run of delimiter
 /// characters, which is exactly the rule that gets nesting right.
-int _findClose(String text, String tag, int from) {
+int _findClose(String text, String tag, int from, bool Function(int) inSpan) {
   final character = tag.codeUnitAt(0);
   var index = text.indexOf(tag, from);
   while (index >= 0) {
@@ -415,10 +443,87 @@ int _findClose(String text, String tag, int from) {
     while (runEnd < text.length && text.codeUnitAt(runEnd) == character) {
       runEnd++;
     }
-    if (index + tag.length == runEnd && !_isEscaped(text, index)) return index;
+    if (index + tag.length == runEnd &&
+        !_isEscaped(text, index) &&
+        !inSpan(index)) {
+      return index;
+    }
     index = text.indexOf(tag, index + 1);
   }
   return -1;
+}
+
+/// Whether [transformer] is the code-span rule, whose delimiters are runs of
+/// backticks of any length rather than one fixed tag.
+bool _isCodeSpanRule(TextFormatTransformer transformer) =>
+    transformer.literal &&
+    transformer.tag.isNotEmpty &&
+    transformer.tag.split('').every((character) => character == '`');
+
+/// A code span: where it starts and ends, and where its content does.
+typedef _CodeSpan = ({int start, int end, int contentStart, int contentEnd});
+
+/// The code spans of [text], by CommonMark's rule.
+///
+/// A span opens at a run of backticks that is not escaped and closes at the
+/// next run of exactly the same length; a run with no such closer is
+/// literal text. When the content both starts and ends with a space and is
+/// not only spaces, one space is stripped from each end, which is how a span
+/// holds a backtick at its edge: `` `` `a` `` ``.
+List<_CodeSpan> _scanCodeSpans(String text) {
+  final spans = <_CodeSpan>[];
+  var index = 0;
+  while (index < text.length) {
+    if (text.codeUnitAt(index) != 0x60 || _isEscaped(text, index)) {
+      index++;
+      continue;
+    }
+    final length = _backtickRun(text, index);
+    var close = index + length;
+    var found = -1;
+    while (close < text.length) {
+      if (text.codeUnitAt(close) != 0x60) {
+        close++;
+        continue;
+      }
+      final run = _backtickRun(text, close);
+      if (run == length) {
+        found = close;
+        break;
+      }
+      close += run;
+    }
+    if (found < 0) {
+      index += length;
+      continue;
+    }
+    var contentStart = index + length;
+    var contentEnd = found;
+    final content = text.substring(contentStart, contentEnd);
+    if (content.length >= 2 &&
+        content.startsWith(' ') &&
+        content.endsWith(' ') &&
+        content.trim().isNotEmpty) {
+      contentStart++;
+      contentEnd--;
+    }
+    spans.add((
+      start: index,
+      end: found + length,
+      contentStart: contentStart,
+      contentEnd: contentEnd,
+    ));
+    index = found + length;
+  }
+  return spans;
+}
+
+int _backtickRun(String text, int start) {
+  var end = start;
+  while (end < text.length && text.codeUnitAt(end) == 0x60) {
+    end++;
+  }
+  return end - start;
 }
 
 /// [text] with its markdown escapes resolved, by upstream's rule: a backslash
