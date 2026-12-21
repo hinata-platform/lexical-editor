@@ -167,10 +167,11 @@ abstract class LexicalNode {
       parentKey = prev.parentKey;
       nextKey = prev.nextKey;
       prevKey = prev.prevKey;
-      state = prev.state;
-    } else if (prev.state != null) {
-      state = prev.state!.copy();
     }
+    // The clone owns its own container. Sharing it would let a write in this
+    // update change the frozen node it was cloned from, and with it every
+    // committed state that holds that node, undo entries included.
+    state = prev.state?.copy();
   }
 
   /// Marks this node dirty so the next commit reconciles it.
