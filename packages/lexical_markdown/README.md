@@ -1,9 +1,13 @@
-![lexical_markdown](https://raw.githubusercontent.com/hinata-platform/lexical-editor/main/doc/preview/lexical_markdown.png)
+![lexical-editor](https://raw.githubusercontent.com/hinata-platform/lexical-editor/main/doc/banner.jpg)
 
 # lexical_markdown
 
 Markdown import and export for
 [`lexical_core`](https://pub.dev/packages/lexical_core). Pure Dart.
+
+![A document imported from Markdown and exported again beside it](https://raw.githubusercontent.com/hinata-platform/lexical-editor/main/doc/screenshots/markdown.png)
+
+*Open this in the [live demo](https://hinata.ahmadre.com/lexical-editor/?sample=markdown).*
 
 ```yaml
 dependencies:

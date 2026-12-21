@@ -1,4 +1,4 @@
-![lexical-editor](https://raw.githubusercontent.com/hinata-platform/lexical-editor/main/doc/banner.png)
+![lexical-editor](https://raw.githubusercontent.com/hinata-platform/lexical-editor/main/doc/banner.jpg)
 
 # lexical-editor for Dart & Flutter
 
@@ -15,6 +15,12 @@ open losslessly in Flutter and go back unchanged.
 example app of `lexical_editor_flutter`, running in the browser. It is built
 from `main` on every push, so it shows what the packages do today rather than
 what a screenshot did once.
+
+![The example app: headings, formatted text, a checklist, a quote, an image and code, with the same document as Markdown beside it](https://raw.githubusercontent.com/hinata-platform/lexical-editor/main/doc/screenshots/overview.jpg)
+
+The **Samples** menu in its header loads one document per package — tables,
+code, mentions, comments, two editors in step — and `?sample=` links straight
+to one, as each package's README does.
 
 ## Why a port and not a wrapper
 

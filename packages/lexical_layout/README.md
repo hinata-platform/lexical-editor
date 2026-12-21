@@ -1,8 +1,14 @@
+![lexical-editor](https://raw.githubusercontent.com/hinata-platform/lexical-editor/main/doc/banner.jpg)
+
 # lexical_layout
 
 Column layout nodes for [`lexical_core`](https://pub.dev/packages/lexical_core),
 wire-compatible with the `layout-container` and `layout-item` nodes of the
 Lexical playground. Pure Dart.
+
+![Two columns side by side, and the layout container in the JSON](https://raw.githubusercontent.com/hinata-platform/lexical-editor/main/doc/screenshots/columns.png)
+
+*Open this in the [live demo](https://hinata.ahmadre.com/lexical-editor/?sample=columns&panel=json).*
 
 ```yaml
 dependencies:

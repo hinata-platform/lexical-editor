@@ -1,9 +1,13 @@
-![lexical_rich_text](https://raw.githubusercontent.com/hinata-platform/lexical-editor/main/doc/preview/lexical_rich_text.png)
+![lexical-editor](https://raw.githubusercontent.com/hinata-platform/lexical-editor/main/doc/banner.jpg)
 
 # lexical_rich_text
 
 Heading and quote nodes for [`lexical_core`](https://pub.dev/packages/lexical_core).
 Pure Dart, no Flutter dependency.
+
+![Three heading levels, every text format, a centred line and a quote](https://raw.githubusercontent.com/hinata-platform/lexical-editor/main/doc/screenshots/rich_text.png)
+
+*Open this in the [live demo](https://hinata.ahmadre.com/lexical-editor/?sample=richText).*
 
 ```yaml
 dependencies:

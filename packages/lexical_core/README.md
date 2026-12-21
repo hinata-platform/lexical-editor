@@ -1,10 +1,14 @@
-![lexical_core](https://raw.githubusercontent.com/hinata-platform/lexical-editor/main/doc/preview/lexical_core.png)
+![lexical-editor](https://raw.githubusercontent.com/hinata-platform/lexical-editor/main/doc/banner.jpg)
 
 # lexical_core
 
 Pure-Dart editor state model, wire-compatible with
 [Lexical](https://lexical.dev) 0.48 to 0.54. No Flutter dependency — it runs under
 `dart test` and on the server just as well as in an app.
+
+![A document in the editor and its editor state as JSON, in the shape Lexical web reads and writes](https://raw.githubusercontent.com/hinata-platform/lexical-editor/main/doc/screenshots/json.png)
+
+*Open this in the [live demo](https://hinata.ahmadre.com/lexical-editor/?sample=json).*
 
 This is the engine, not the editor. Rendering, input and selection live in
 `lexical_flutter`; node types beyond the built-ins live in their own

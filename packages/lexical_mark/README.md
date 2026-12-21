@@ -1,9 +1,13 @@
-![lexical_mark](https://raw.githubusercontent.com/hinata-platform/lexical-editor/main/doc/preview/lexical_mark.png)
+![lexical-editor](https://raw.githubusercontent.com/hinata-platform/lexical-editor/main/doc/banner.jpg)
 
 # lexical_mark
 
 Mark nodes — annotations and comment ranges — for
 [`lexical_core`](https://pub.dev/packages/lexical_core). Pure Dart.
+
+![Highlighted comment ranges in the text and their threads in a side panel](https://raw.githubusercontent.com/hinata-platform/lexical-editor/main/doc/screenshots/comments.png)
+
+*Open this in the [live demo](https://hinata.ahmadre.com/lexical-editor/?sample=comments).*
 
 ```yaml
 dependencies:

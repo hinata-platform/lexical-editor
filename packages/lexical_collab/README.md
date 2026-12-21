@@ -1,10 +1,14 @@
-![lexical_collab](https://raw.githubusercontent.com/hinata-platform/lexical-editor/main/doc/preview/lexical_collab.png)
+![lexical-editor](https://raw.githubusercontent.com/hinata-platform/lexical-editor/main/doc/banner.jpg)
 
 # lexical_collab
 
 Real-time collaborative editing for
 [`lexical_core`](https://pub.dev/packages/lexical_core). A conflict-free
 replicated document, an editor binding and presence awareness. Pure Dart.
+
+![Two editors on one document, kept in step by lexical_collab](https://raw.githubusercontent.com/hinata-platform/lexical-editor/main/doc/screenshots/collab.png)
+
+*Open this in the [live demo](https://hinata.ahmadre.com/lexical-editor/?sample=collab).*
 
 ```yaml
 dependencies:

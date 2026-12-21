@@ -1,9 +1,13 @@
-![lexical_hashtag](https://raw.githubusercontent.com/hinata-platform/lexical-editor/main/doc/preview/lexical_hashtag.png)
+![lexical-editor](https://raw.githubusercontent.com/hinata-platform/lexical-editor/main/doc/banner.jpg)
 
 # lexical_hashtag
 
 Hashtag nodes for [`lexical_core`](https://pub.dev/packages/lexical_core).
 Pure Dart.
+
+![Hashtags in a paragraph and their nodes in the JSON](https://raw.githubusercontent.com/hinata-platform/lexical-editor/main/doc/screenshots/hashtags.png)
+
+*Open this in the [live demo](https://hinata.ahmadre.com/lexical-editor/?sample=hashtags&panel=json).*
 
 ```yaml
 dependencies:

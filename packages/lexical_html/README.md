@@ -1,9 +1,13 @@
-![lexical_html](https://raw.githubusercontent.com/hinata-platform/lexical-editor/main/doc/preview/lexical_html.png)
+![lexical-editor](https://raw.githubusercontent.com/hinata-platform/lexical-editor/main/doc/banner.jpg)
 
 # lexical_html
 
 HTML import and export for
 [`lexical_core`](https://pub.dev/packages/lexical_core). Pure Dart.
+
+![A document imported from HTML and exported as HTML beside it](https://raw.githubusercontent.com/hinata-platform/lexical-editor/main/doc/screenshots/html.png)
+
+*Open this in the [live demo](https://hinata.ahmadre.com/lexical-editor/?sample=html).*
 
 ```yaml
 dependencies:

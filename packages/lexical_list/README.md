@@ -1,9 +1,13 @@
-![lexical_list](https://raw.githubusercontent.com/hinata-platform/lexical-editor/main/doc/preview/lexical_list.png)
+![lexical-editor](https://raw.githubusercontent.com/hinata-platform/lexical-editor/main/doc/banner.jpg)
 
 # lexical_list
 
 Bullet, ordered and check-list nodes for
 [`lexical_core`](https://pub.dev/packages/lexical_core). Pure Dart.
+
+![Bulleted, nested, numbered and check lists, with their Markdown](https://raw.githubusercontent.com/hinata-platform/lexical-editor/main/doc/screenshots/lists.png)
+
+*Open this in the [live demo](https://hinata.ahmadre.com/lexical-editor/?sample=lists).*
 
 ```yaml
 dependencies:

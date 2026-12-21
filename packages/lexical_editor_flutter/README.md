@@ -1,4 +1,4 @@
-![lexical_editor_flutter](https://raw.githubusercontent.com/hinata-platform/lexical-editor/main/doc/preview/lexical_editor_flutter.png)
+![lexical-editor](https://raw.githubusercontent.com/hinata-platform/lexical-editor/main/doc/banner.jpg)
 
 # lexical_editor_flutter
 
@@ -6,6 +6,12 @@
 
 A [Lexical](https://lexical.dev)-compatible editor for Flutter with everything
 already wired up.
+
+![The example app: headings, formatted text, a checklist, a quote, an image and code, with the same document as Markdown beside it](https://raw.githubusercontent.com/hinata-platform/lexical-editor/main/doc/screenshots/overview.jpg)
+
+<p align="center"><img src="https://raw.githubusercontent.com/hinata-platform/lexical-editor/main/doc/screenshots/ios.jpg" alt="The editor running natively in the iOS Simulator" width="320"></p>
+
+*Open this in the [live demo](https://hinata.ahmadre.com/lexical-editor/?sample=overview).*
 
 ```yaml
 dependencies:
