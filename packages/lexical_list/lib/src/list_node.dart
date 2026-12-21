@@ -27,12 +27,21 @@ enum ListType {
   /// recomputed on export instead of being copied through.
   final String tag;
 
-  /// Parses a wire-format list type, defaulting to [bullet].
+  /// Parses a wire-format list type, defaulting to [number].
+  ///
+  /// The default is upstream's schema default, the first member of its
+  /// `listType` enum. It matters for the compact form Lexical >= 0.51 writes,
+  /// which leaves `listType` out exactly when it is `number`. The legacy
+  /// tag-form values some older documents carry, `ul` and `ol`, are read as
+  /// the aliases upstream reads them as.
   static ListType fromWire(Object? value) {
     for (final type in ListType.values) {
       if (type.wire == value) return type;
     }
-    return ListType.bullet;
+    return switch (value) {
+      'ul' => ListType.bullet,
+      _ => ListType.number,
+    };
   }
 }
 
