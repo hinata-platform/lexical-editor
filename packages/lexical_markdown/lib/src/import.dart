@@ -4,6 +4,7 @@ library;
 import 'package:lexical_code/lexical_code.dart';
 import 'package:lexical_core/lexical_core.dart';
 
+import 'flanking.dart';
 import 'transformers.dart';
 
 /// Replaces the document with [markdown].
@@ -350,12 +351,12 @@ List<LexicalNode> _parseInline(
             format | formatHit.format.bit,
             transformers,
             contentDepth: contentDepth,
-            before: _charBefore(text, innerStart, before),
+            before: _flankingEdge(text, innerStart, before),
             after: _charAfter(text, innerEnd, after),
           ),
         );
       }
-      before = _charBefore(text, afterEnd, before);
+      before = _flankingEdge(text, afterEnd, before);
       advance(afterEnd);
       continue;
     }
@@ -375,7 +376,7 @@ List<LexicalNode> _parseInline(
       } else {
         result.add(_text(matchResult.group(0)!, format));
       }
-      before = _charBefore(text, matchResult.end, before);
+      before = _flankingEdge(text, matchResult.end, before);
       advance(matchResult.end);
       continue;
     }
@@ -598,12 +599,14 @@ bool _canPair(
 
 /// Whether the delimiter run `text[start, end)` can open and close emphasis.
 ///
-/// CommonMark's flanking rules, with its Unicode classes (meta/lexical#9430):
-/// a run is left-flanking when what follows is not whitespace and is either
-/// not punctuation or comes after whitespace or punctuation, and
-/// right-flanking the other way round. `*` and `~` open when left-flanking
-/// and close when right-flanking; `_` in addition may not open or close
-/// inside a word, so `snake_case_name` stays as typed.
+/// CommonMark's flanking rules, with its Unicode classes (meta/lexical#9430)
+/// and the CJK-friendly amendment that Lexical 0.54 reads by default
+/// (meta/lexical#9735): a run is left-flanking when what follows is not
+/// whitespace and is either not punctuation or comes after whitespace or
+/// punctuation, and right-flanking the other way round; beside CJK text a
+/// run opens and closes as its writer meant. `*` and `~` open when
+/// left-flanking and close when right-flanking; `_` in addition may not open
+/// or close inside a word, so `snake_case_name` stays as typed.
 ({bool canOpen, bool canClose}) _flanking(
   String text,
   int start,
@@ -611,63 +614,25 @@ bool _canPair(
   String before,
   String after,
 ) {
-  final previous = _charBefore(text, start, before);
+  final previous = _flankingEdge(text, start, before);
   final next = _charAfter(text, end, after);
-  final previousSpace = _isUnicodeWhitespace(previous);
-  final nextSpace = _isUnicodeWhitespace(next);
-  final previousPunctuation = _isUnicodePunctuation(previous);
-  final nextPunctuation = _isUnicodePunctuation(next);
-  final left =
-      !nextSpace && (!nextPunctuation || previousSpace || previousPunctuation);
-  final right =
-      !previousSpace && (!previousPunctuation || nextSpace || nextPunctuation);
-  if (text[start] == '_') {
-    return (
-      canOpen: left && (!right || previousPunctuation),
-      canClose: right && (!left || nextPunctuation),
-    );
-  }
-  return (canOpen: left, canClose: right);
+  return emphasisSides(
+    text[start],
+    previous.isEmpty ? null : previous,
+    next.isEmpty ? null : next,
+  );
 }
 
-/// The character before [index] in [text], whole even when it is two code
-/// units, or [edge] at the start.
-String _charBefore(String text, int index, String edge) {
-  if (index <= 0) return edge;
-  if (index >= 2 &&
-      _isLowSurrogate(text.codeUnitAt(index - 1)) &&
-      _isHighSurrogate(text.codeUnitAt(index - 2))) {
-    return text.substring(index - 2, index);
-  }
-  return text.substring(index - 1, index);
-}
+/// The character before [index] in [text] as flanking reads it — with the
+/// character it varies when it is a variation selector — or [edge] at the
+/// start.
+String _flankingEdge(String text, int index, String edge) =>
+    index <= 0 ? edge : flankingBefore(text, index, edge)!;
 
 /// The character at [index] in [text], whole even when it is two code units,
 /// or [edge] at the end.
-String _charAfter(String text, int index, String edge) {
-  if (index >= text.length) return edge;
-  if (index + 1 < text.length &&
-      _isHighSurrogate(text.codeUnitAt(index)) &&
-      _isLowSurrogate(text.codeUnitAt(index + 1))) {
-    return text.substring(index, index + 2);
-  }
-  return text.substring(index, index + 1);
-}
-
-bool _isHighSurrogate(int unit) => unit >= 0xd800 && unit <= 0xdbff;
-bool _isLowSurrogate(int unit) => unit >= 0xdc00 && unit <= 0xdfff;
-
-/// CommonMark's Unicode whitespace: Zs, tab, line feed, form feed, carriage
-/// return — and the edge of the line, which counts as whitespace.
-bool _isUnicodeWhitespace(String character) =>
-    character.isEmpty || _unicodeWhitespace.hasMatch(character);
-
-/// CommonMark 0.31's Unicode punctuation: general category P or S.
-bool _isUnicodePunctuation(String character) =>
-    character.isNotEmpty && _unicodePunctuation.hasMatch(character);
-
-final RegExp _unicodeWhitespace = RegExp(r'^[\p{Zs}\t\n\f\r]$', unicode: true);
-final RegExp _unicodePunctuation = RegExp(r'^[\p{P}\p{S}]$', unicode: true);
+String _charAfter(String text, int index, String edge) =>
+    characterAt(text, index) ?? edge;
 
 /// Whether [transformer] is the code-span rule, whose delimiters are runs of
 /// backticks of any length rather than one fixed tag.
