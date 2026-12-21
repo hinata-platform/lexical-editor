@@ -983,4 +983,56 @@ void main() {
       expect(editor.read(() => $getRoot().getTextContent()), 'abc');
     });
   });
+
+  // Upstream: facebook/lexical#9335
+  group('a read during listener dispatch', () {
+    test('does not commit an update started by a commit listener until every '
+        'listener of that commit has run', () async {
+      final editor = LexicalEditor();
+      editor.update(() {
+        $getRoot()
+          ..clear()
+          ..append($createParagraphNode()..append($createTextNode('first')));
+      }, discrete: true);
+
+      final updates = <EditorUpdate>[];
+      editor.registerUpdateListener(updates.add);
+      var appended = false;
+      editor.registerMutationListener('paragraph', (_) {
+        if (appended) return;
+        appended = true;
+        editor.update(() {
+          $getRoot().append(
+            $createParagraphNode()..append($createTextNode('third')),
+          );
+        });
+      });
+      final reads = <String>[];
+      editor.registerMutationListener('paragraph', (_) {
+        reads.add(editor.read(() => $getRoot().getTextContent()));
+      });
+
+      editor.update(() {
+        $getRoot().append(
+          $createParagraphNode()..append($createTextNode('second')),
+        );
+      }, discrete: true);
+      // The read must not commit the update the first mutation listener
+      // started: the update listeners would have been told about it before
+      // the commit that is still notifying its own listeners.
+      expect(updates, hasLength(1));
+      expect(_textOf(updates[0].editorState), 'first\n\nsecond');
+      expect(reads, ['first\n\nsecond']);
+
+      // The pending update commits afterwards, continuing from that state.
+      await Future<void>.delayed(Duration.zero);
+      expect(updates, hasLength(2));
+      expect(
+        identical(updates[1].previousEditorState, updates[0].editorState),
+        isTrue,
+      );
+      expect(identical(updates[1].editorState, editor.editorState), isTrue);
+      expect(reads, ['first\n\nsecond', 'first\n\nsecond\n\nthird']);
+    });
+  });
 }

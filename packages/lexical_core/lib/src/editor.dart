@@ -144,6 +144,7 @@ final class LexicalEditor {
   EditorState? _pendingEditorState;
   bool _updating = false;
   bool _commitScheduled = false;
+  bool _notifyingListeners = false;
   bool _editable;
   int _dispatchDepth = 0;
   EditorState? _replacementDuringUpdate;
@@ -181,9 +182,14 @@ final class LexicalEditor {
   /// commit for DOM-batching reasons that do not apply here, and the deferral
   /// is its most frequently reported surprise. Inside an update the pending
   /// state is returned, since committing mid-update would be incoherent.
+  ///
+  /// While listeners are being told about a commit, an update one of them
+  /// started is not flushed here: it commits once they have all run, so each
+  /// listener sees the commits in order. The state being committed is
+  /// returned instead.
   EditorState get editorState {
     if (_updating) return _pendingEditorState ?? _editorState;
-    commitPendingUpdates();
+    _commitUnlessNotifying();
     return _editorState;
   }
 
@@ -330,7 +336,10 @@ final class LexicalEditor {
   /// Reads the committed document.
   ///
   /// Any pending update is committed first, so a read never observes a
-  /// half-applied edit.
+  /// half-applied edit — except while listeners are being told about a
+  /// commit: an update one of them started then commits after they have all
+  /// run, so that every listener sees the commits in order, and the read
+  /// sees the state being committed.
   T read<T>(T Function() fn) {
     if (_updating) {
       final pending = _pendingEditorState;
@@ -338,8 +347,25 @@ final class LexicalEditor {
         return readEditorState(pending, fn, editor: this);
       }
     }
-    commitPendingUpdates();
+    _commitUnlessNotifying();
     return readEditorState(_editorState, fn, editor: this);
+  }
+
+  void _commitUnlessNotifying() {
+    if (!_notifyingListeners) commitPendingUpdates();
+  }
+
+  /// Runs [notify] with reads deferring pending updates; see [read].
+  void _dispatchCommitListeners(void Function() notify) {
+    // Saved and restored: a listener may force a nested commit (a discrete
+    // update), whose listeners run inside this one's.
+    final previous = _notifyingListeners;
+    _notifyingListeners = true;
+    try {
+      notify();
+    } finally {
+      _notifyingListeners = previous;
+    }
   }
 
   void _scheduleCommit() {
@@ -541,21 +567,23 @@ final class LexicalEditor {
     final elements = dirtyElements;
     _resetDirtyState();
 
-    if (listeners.hasMutationListeners) {
-      listeners.notifyMutations(
-        computeMutations(previous, pending, leaves, elements),
+    _dispatchCommitListeners(() {
+      if (listeners.hasMutationListeners) {
+        listeners.notifyMutations(
+          computeMutations(previous, pending, leaves, elements),
+        );
+      }
+      listeners.notifyUpdate(
+        EditorUpdate(
+          editorState: pending,
+          previousEditorState: previous,
+          tags: Set.unmodifiable(tags),
+          dirtyLeaves: Set.unmodifiable(leaves),
+          dirtyElements: Map.unmodifiable(elements),
+        ),
       );
-    }
-    listeners.notifyUpdate(
-      EditorUpdate(
-        editorState: pending,
-        previousEditorState: previous,
-        tags: Set.unmodifiable(tags),
-        dirtyLeaves: Set.unmodifiable(leaves),
-        dirtyElements: Map.unmodifiable(elements),
-      ),
-    );
-    _notifyTextContent(previous, pending);
+      _notifyTextContent(previous, pending);
+    });
   }
 
   /// Tells text content listeners about the text [next] holds, when it
@@ -609,17 +637,19 @@ final class LexicalEditor {
     _resetDirtyState();
     if (identical(previous, state)) return;
 
-    listeners.notifyUpdate(
-      EditorUpdate(
-        editorState: state,
-        previousEditorState: previous,
-        tags: Set.unmodifiable(tags),
-        dirtyLeaves: const <NodeKey>{},
-        dirtyElements: const <NodeKey, bool>{},
-        isFullReconcile: true,
-      ),
-    );
-    _notifyTextContent(previous, state);
+    _dispatchCommitListeners(() {
+      listeners.notifyUpdate(
+        EditorUpdate(
+          editorState: state,
+          previousEditorState: previous,
+          tags: Set.unmodifiable(tags),
+          dirtyLeaves: const <NodeKey>{},
+          dirtyElements: const <NodeKey, bool>{},
+          isFullReconcile: true,
+        ),
+      );
+      _notifyTextContent(previous, state);
+    });
   }
 
   // -------------------------------------------------------------------
