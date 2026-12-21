@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.12.0
+
+**Quotes that hold blocks.** Lexical writes `"shadowRoot": true` for
+`$createQuoteNode({shadowRoot: true})`, a quote whose children are blocks.
+The port dropped the flag; `QuoteNode` now reads and writes it
+(`isShadowRoot`, `setIsShadowRoot`, `$createQuoteNode(shadowRoot: true)`), and
+Backspace at its start lifts its blocks out instead of merging them.
+
+**Enter keeps alignment.** Splitting a heading keeps its alignment, Enter at
+the start of a heading opens a paragraph above it, a heading splits after a
+line break or an inline decorator, and the paragraph Enter starts after a
+quote keeps the quote's alignment. From Lexical 0.49 to 0.54.
+
 ## 1.7.4
 
 No library changes. The packages version in lockstep — they are one library

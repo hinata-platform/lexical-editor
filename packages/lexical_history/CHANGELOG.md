@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.12.0
+
+**A shared history undoes in the right editor.** With one `HistoryState`
+shared between a parent editor and a nested one, undo and redo now restore
+the state of the editor that made the change, and a change only merges into
+an entry of the same editor. Before, undo could install the other editor's
+state. From Lexical 0.49 to 0.54.
+
 ## 1.7.5
 
 **Moving the caret is no longer an undo step.** Every commit that dirtied no

@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.12.0
+
+- A code block keeps its `theme` (`theme`, `setTheme`).
+- An unset language, theme or highlight type is left out of the JSON instead
+  of written as `null`, as Lexical does.
+- Highlighting a block again keeps the node state of the text in it, such as
+  comment ids. From Lexical 0.49 to 0.54.
+
 ## 1.7.4
 
 No library changes. The packages version in lockstep — they are one library

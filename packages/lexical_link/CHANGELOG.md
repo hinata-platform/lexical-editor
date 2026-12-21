@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.12.0
+
+- Unlinking a range that only touches a link at its edge leaves the link.
+- Setting a URL inside an autolink turns it into a link that keeps its
+  children, rel, target and title.
+
 ## 1.7.7
 
 **A link that names a host without a scheme is no longer safe to follow.**

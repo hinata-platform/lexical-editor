@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.12.0
+
+No library changes. `MentionNode.setData` no longer changes states committed
+before it, undo entries included, thanks to the node state fix in
+`lexical_core`.
+
 ## 1.7.4
 
 No library changes. The packages version in lockstep — they are one library

@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.12.0
+
+**The fields Lexical web writes are kept.** `rowStriping`,
+`frozenColumnCount` and `frozenRowCount` on tables, `verticalAlign` and
+`width` on cells, and fractional column widths and row heights used to be
+lost on the first read and write. They now round-trip with upstream's rules.
+
+`columnWidths` and `TableRowNode.rowHeight` return the exact values. The old
+`colWidths` and `height` keep their `int` types, round, and are deprecated.
+
+**Fixes from Lexical 0.49 to 0.54:** aligning a cell selection formats every
+cell it covers, from any corner; deleting the last row no longer throws a
+RangeError; clearing cells keeps their paragraph format; unmerging gives the
+split cells the merged cell's background and alignment; merging drops the
+target cell's empty paragraph; structural commands pad a ragged table first
+(`$padTableRows`).
+
 ## 1.7.4
 
 No library changes. The packages version in lockstep — they are one library

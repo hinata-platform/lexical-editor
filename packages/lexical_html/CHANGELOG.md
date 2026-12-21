@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.12.0
+
+- A `<br>` that ends a block is not imported, as browsers do not render it,
+  and a trailing line break is exported with the extra `<br>` Lexical
+  writes. An empty paragraph now survives a round trip.
+- `<span>` and `<b>` styles give their text bold, italic, underline,
+  strikethrough, subscript or superscript. Google Docs' wrapping
+  `<b style="font-weight:normal">` no longer makes a paste bold.
+- The content of a `<pre>` imports as text, line break and tab nodes, so a
+  highlighted code block survives a round trip; `data-language` and
+  `data-theme` are read.
+- Lowercase, uppercase and capitalize go out as `text-transform` and come
+  back in.
+
 ## 1.11.0
 
 Requires `lexical_core` 1.11.0 and `lexical_layout` 1.11.0.

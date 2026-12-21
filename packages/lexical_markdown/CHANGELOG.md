@@ -1,9 +1,35 @@
 # Changelog
 
+## 1.12.0
+
+**Markdown reads and writes the way CommonMark and Lexical 0.54 do.**
+
+- Fenced code round-trips, and a code block holds line break and tab nodes
+  instead of text with newlines.
+- Links: text outside a link keeps its format, URLs with parentheses, titles
+  and `<…>` destinations read right, and a bracket is escaped only where it
+  would start a link. A label formatted as a whole keeps its format.
+- Emphasis follows CommonMark's flanking rules, so `snake_case_name` is no
+  longer italic, and export keeps markers balanced and off whitespace.
+  Emphasis beside CJK text reads as in Lexical 0.54; on export a letter
+  beside a marker that could not open or close is written as a numeric
+  reference, which every CommonMark reader decodes.
+- Code spans use CommonMark's delimiters, including spans of spaces only.
+- Hexadecimal character references are read.
+- Nested lists of mixed types nest by content column; export indents four
+  spaces per level, and two-space input still nests. An item holding only a
+  nested list uses up no number, as in Lexical.
+- Export is linear in the number of format runs, and a very long line no
+  longer overflows the stack on import.
+
+Markdown written by earlier versions keeps reading as it did: a line whose
+`*` or `~` markers only pair under the old rules, such as `**Hallo **Welt`,
+is read with them. `_` follows CommonMark strictly. New exports never rely on
+this.
+
 ## 1.11.0
 
 Released with the rest of the set on one version.
-
 
 **An escaped character is that character.** `Hilfe \& FAQ` imported as the
 text `Hilfe \& FAQ`, backslash included, where upstream Lexical and CommonMark

@@ -1,7 +1,7 @@
 name: lexical_editor_flutter_example
 description: A runnable example of the batteries-included Lexical editor.
 publish_to: none
-version: 1.0.0
+version: 1.12.0
 
 environment:
   sdk: ^3.8.0

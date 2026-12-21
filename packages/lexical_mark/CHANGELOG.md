@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.12.0
+
+No library changes. Mark ids Lexical 0.54 keeps on text as node state now
+stay on their text through an edit, thanks to the node state fixes in
+`lexical_core`.
+
 ## 1.7.4
 
 No behaviour change. A call site that read a selection offset *after* splitting

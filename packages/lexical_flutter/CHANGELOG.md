@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.12.0
+
+**Typing where you tap matches the text around it.** A tap, drag, arrow key
+or input method move into bold text left the caret's format empty, so the
+next letter came out plain. The selection now takes the format and style of
+where it lands, as Lexical does on every browser `selectionchange`. A format
+chosen at the caret is still kept for the next letter.
+
 ## 1.11.2
 
 **Keys typed outside the editor stay outside it.** 1.11.1 took a key that

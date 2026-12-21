@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.12.0
+
+Picks up the 1.12.0 fixes across the set: checked against Lexical 0.54,
+compact JSON read, the table, code and quote fields Lexical web writes kept,
+node state kept through edits, text typed where the caret is placed takes
+its format, and CommonMark-conformant Markdown. See each package's
+changelog.
+
 ## 1.11.2
 
 Requires `lexical_flutter` 1.11.2, which stops keys typed outside the editor on
