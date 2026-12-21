@@ -1,4 +1,4 @@
-![lexical_file](https://raw.githubusercontent.com/hinata-platform/lexical-editor/main/doc/preview/lexical_file.png)
+![lexical-editor](https://raw.githubusercontent.com/hinata-platform/lexical-editor/main/doc/banner.jpg)
 
 # lexical_file
 
@@ -6,6 +6,10 @@ The `.lexical` document envelope for
 [`lexical_core`](https://pub.dev/packages/lexical_core) — wire-compatible with
 `@lexical/file`, so a file saved here opens in the Lexical playground and the
 other way round. Pure Dart.
+
+![The document as a .lexical file, the format the Lexical playground exports](https://raw.githubusercontent.com/hinata-platform/lexical-editor/main/doc/screenshots/file.png)
+
+*Open this in the [live demo](https://hinata.ahmadre.com/lexical-editor/?sample=file).*
 
 ```yaml
 dependencies:

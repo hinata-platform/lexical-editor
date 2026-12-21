@@ -1,10 +1,14 @@
-![lexical_image](https://raw.githubusercontent.com/hinata-platform/lexical-editor/main/doc/preview/lexical_image.png)
+![lexical-editor](https://raw.githubusercontent.com/hinata-platform/lexical-editor/main/doc/banner.jpg)
 
 # lexical_image
 
 Images for [`lexical_core`](https://pub.dev/packages/lexical_core), with a
 resizable Flutter widget: drag handles, a configurable minimum and maximum,
 aspect-ratio preservation and optional captions.
+
+![An image with a caption, and the image in Markdown](https://raw.githubusercontent.com/hinata-platform/lexical-editor/main/doc/screenshots/images.jpg)
+
+*Open this in the [live demo](https://hinata.ahmadre.com/lexical-editor/?sample=images).*
 
 ```yaml
 dependencies:

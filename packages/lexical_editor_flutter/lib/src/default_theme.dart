@@ -8,6 +8,7 @@ import 'package:lexical_core/lexical_core.dart';
 import 'package:lexical_flutter/lexical_flutter.dart';
 import 'package:lexical_list/lexical_list.dart';
 import 'package:lexical_rich_text/lexical_rich_text.dart';
+import 'package:lexical_table/lexical_table.dart';
 
 import 'layout_columns.dart';
 import 'table_layout.dart';
@@ -161,9 +162,19 @@ LexicalTheme defaultLexicalTheme({
     },
     // A heading's size depends on its level, which a type string cannot
     // express — this is what the node hook exists for.
-    blockStyleResolver: (node, base) => node is HeadingNode
-        ? base.copyWith(textStyle: headings[node.tag])
-        : base,
+    blockStyleResolver: (node, base) => switch (node) {
+      HeadingNode() => base.copyWith(textStyle: headings[node.tag]),
+      TableCellNode() => _cellStyle(node, base, palette),
+      // A header cell's text is bold, as a `<th>` is on Lexical web. Text
+      // styles do not pass from a block to the blocks inside it, so the
+      // paragraph in the cell asks for it itself.
+      _ when _inHeaderCell(node) => base.copyWith(
+        textStyle: (base.textStyle ?? const TextStyle()).merge(
+          const TextStyle(fontWeight: FontWeight.w600),
+        ),
+      ),
+      _ => base,
+    },
     // The same problem one level down: every run in a code block is a
     // `code-highlight` node, and only its `highlightType` says whether it is a
     // keyword or a string.
@@ -345,8 +356,13 @@ BlockMarker? _listMarker(
 ) {
   if (node is! ListItemNode) return null;
   // An item that only holds a nested list is a structural wrapper; giving it
-  // a bullet of its own would show one bullet too many at every level.
-  if (node.isNestedListHolder) return null;
+  // a bullet of its own would show one bullet too many at every level. It
+  // still takes the marker column, empty: that column is what indents the
+  // list inside it. Lexical web's Tab writes exactly this shape, and without
+  // the column a list nested there would sit level with its parent.
+  if (node.isNestedListHolder) {
+    return const BlockMarker(width: _markerColumn, child: SizedBox.shrink());
+  }
   final list = node.getParent();
   if (list is! ListNode) return null;
 
@@ -590,4 +606,32 @@ Map<HeadingTag, TextStyle> defaultHeadingStyles(TextStyle baseTextStyle) {
     HeadingTag.h5: at(1, FontWeight.w600),
     HeadingTag.h6: at(0.9, FontWeight.w600),
   };
+}
+
+bool _inHeaderCell(ElementNode node) {
+  final parent = node.getParent();
+  return parent is TableCellNode && parent.headerState != 0;
+}
+
+/// A table cell's fill: its own `backgroundColor` when it has one, the
+/// palette's surface when it is a header cell, nothing otherwise.
+///
+/// Lexical web shades header cells and paints the colour the table menu
+/// sets; without both, a document made there loses its header row and its
+/// highlighted cells here.
+BlockStyle _cellStyle(
+  TableCellNode cell,
+  BlockStyle base,
+  LexicalPalette palette,
+) {
+  final fill =
+      parseCssColor(cell.backgroundColor) ??
+      (cell.headerState != 0 ? palette.surface : null);
+  if (fill == null) return base;
+  final decoration = base.decoration;
+  return base.copyWith(
+    decoration: decoration is BoxDecoration
+        ? decoration.copyWith(color: fill)
+        : BoxDecoration(color: fill),
+  );
 }

@@ -1,8 +1,8 @@
-// The panel beside the editor: the same document, four ways.
+// The panel beside the editor: the same document, five ways.
 //
 // It is the reason the demo is worth looking at rather than only typing in.
-// Every keystroke changes the markdown, the JSON and the `.lexical` file at
-// the same time, so what the model is doing stays visible.
+// Every keystroke changes the markdown, the JSON, the HTML and the
+// `.lexical` file at the same time, so what the model is doing stays visible.
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -13,6 +13,7 @@ import 'editor_card.dart';
 enum Panel {
   markdown('Markdown'),
   json('JSON'),
+  html('HTML'),
   file('.lexical'),
   comments('Comments');
 

@@ -1,9 +1,13 @@
-![lexical_history](https://raw.githubusercontent.com/hinata-platform/lexical-editor/main/doc/preview/lexical_history.png)
+![lexical-editor](https://raw.githubusercontent.com/hinata-platform/lexical-editor/main/doc/banner.jpg)
 
 # lexical_history
 
 Undo and redo for [`lexical_core`](https://pub.dev/packages/lexical_core).
 Pure Dart, no Flutter dependency.
+
+![The example app: headings, formatted text, a checklist, a quote, an image and code, with the same document as Markdown beside it](https://raw.githubusercontent.com/hinata-platform/lexical-editor/main/doc/screenshots/overview.jpg)
+
+*Open this in the [live demo](https://hinata.ahmadre.com/lexical-editor/?sample=overview).*
 
 ## Install
 

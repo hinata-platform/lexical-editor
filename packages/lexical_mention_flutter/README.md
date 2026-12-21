@@ -1,9 +1,13 @@
-![lexical_mention_flutter](https://raw.githubusercontent.com/hinata-platform/lexical-editor/main/doc/preview/lexical_mention_flutter.png)
+![lexical-editor](https://raw.githubusercontent.com/hinata-platform/lexical-editor/main/doc/banner.jpg)
 
 # lexical_mention_flutter
 
 The typeahead UI for [`lexical_mention`](https://pub.dev/packages/lexical_mention):
 a caret-anchored popover with debounced async search and keyboard navigation.
+
+![The mention picker opened by typing @, listing people with their e-mail addresses](https://raw.githubusercontent.com/hinata-platform/lexical-editor/main/doc/screenshots/mention_picker.png)
+
+*Open this in the [live demo](https://hinata.ahmadre.com/lexical-editor/?sample=mentions).*
 
 ```yaml
 dependencies:

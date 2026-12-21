@@ -1,9 +1,13 @@
-![lexical_table](https://raw.githubusercontent.com/hinata-platform/lexical-editor/main/doc/preview/lexical_table.png)
+![lexical-editor](https://raw.githubusercontent.com/hinata-platform/lexical-editor/main/doc/banner.jpg)
 
 # lexical_table
 
 Table, row and cell nodes for
 [`lexical_core`](https://pub.dev/packages/lexical_core). Pure Dart.
+
+![A table with a shaded header row and column and one highlighted cell](https://raw.githubusercontent.com/hinata-platform/lexical-editor/main/doc/screenshots/tables.png)
+
+*Open this in the [live demo](https://hinata.ahmadre.com/lexical-editor/?sample=tables).*
 
 ```yaml
 dependencies:

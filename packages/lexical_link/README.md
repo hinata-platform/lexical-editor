@@ -1,9 +1,13 @@
-![lexical_link](https://raw.githubusercontent.com/hinata-platform/lexical-editor/main/doc/preview/lexical_link.png)
+![lexical-editor](https://raw.githubusercontent.com/hinata-platform/lexical-editor/main/doc/banner.jpg)
 
 # lexical_link
 
 Link and auto-link nodes for
 [`lexical_core`](https://pub.dev/packages/lexical_core). Pure Dart.
+
+![Links and an auto-detected address, with their Markdown](https://raw.githubusercontent.com/hinata-platform/lexical-editor/main/doc/screenshots/links.png)
+
+*Open this in the [live demo](https://hinata.ahmadre.com/lexical-editor/?sample=links).*
 
 ```yaml
 dependencies:

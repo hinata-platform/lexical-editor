@@ -1,10 +1,14 @@
-![lexical_mention](https://raw.githubusercontent.com/hinata-platform/lexical-editor/main/doc/preview/lexical_mention.png)
+![lexical-editor](https://raw.githubusercontent.com/hinata-platform/lexical-editor/main/doc/banner.jpg)
 
 # lexical_mention
 
 Typed `@mention` nodes for
 [`lexical_core`](https://pub.dev/packages/lexical_core). Pure Dart — the
 picker widget lives in `lexical_mention_flutter`.
+
+![Two mentions in a paragraph and their mention nodes in the JSON](https://raw.githubusercontent.com/hinata-platform/lexical-editor/main/doc/screenshots/mentions.png)
+
+*Open this in the [live demo](https://hinata.ahmadre.com/lexical-editor/?sample=mentions&panel=json).*
 
 ```yaml
 dependencies:

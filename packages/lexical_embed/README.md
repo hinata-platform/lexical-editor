@@ -1,10 +1,14 @@
-![lexical_embed](https://raw.githubusercontent.com/hinata-platform/lexical-editor/main/doc/preview/lexical_embed.png)
+![lexical-editor](https://raw.githubusercontent.com/hinata-platform/lexical-editor/main/doc/banner.jpg)
 
 # lexical_embed
 
 Embedded videos, tweets and Figma documents for
 [`lexical_core`](https://pub.dev/packages/lexical_core) — the three embeds the
 Lexical playground implements, in its wire format.
+
+![A YouTube video embedded as a card with its thumbnail](https://raw.githubusercontent.com/hinata-platform/lexical-editor/main/doc/screenshots/embeds.jpg)
+
+*Open this in the [live demo](https://hinata.ahmadre.com/lexical-editor/?sample=embeds).*
 
 ```yaml
 dependencies:

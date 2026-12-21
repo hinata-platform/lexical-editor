@@ -17,11 +17,11 @@ class BrandAppBar extends StatelessWidget implements PreferredSizeWidget {
   /// Buttons on the trailing edge.
   final List<Widget> actions;
 
-  /// The ink the logo is drawn on.
-  static const Color ink = Color(0xFF0B1220);
+  /// The ink the banner is drawn on.
+  static const Color ink = Color(0xFF131119);
 
-  /// The blue the caret in the logo is drawn in.
-  static const Color accent = Color(0xFF4DA3FF);
+  /// The honey of the logo's hexagon; 8.0:1 against [ink].
+  static const Color accent = Color(0xFFD9A032);
 
   static const double _bar = 60;
   static const double _hairline = 3;
@@ -44,7 +44,7 @@ class BrandAppBar extends StatelessWidget implements PreferredSizeWidget {
       flexibleSpace: const DecoratedBox(
         decoration: BoxDecoration(
           gradient: LinearGradient(
-            colors: [ink, Color(0xFF16233A)],
+            colors: [ink, Color(0xFF1E1A26)],
             begin: Alignment.centerLeft,
             end: Alignment.centerRight,
           ),
@@ -52,14 +52,13 @@ class BrandAppBar extends StatelessWidget implements PreferredSizeWidget {
       ),
       title: Row(
         children: [
-          ClipRRect(
-            borderRadius: BorderRadius.circular(9),
-            child: Image.asset(
-              'assets/logo.png',
-              width: 34,
-              height: 34,
-              filterQuality: FilterQuality.medium,
-            ),
+          // The mark is a hexagon on a transparent ground; it needs no clip.
+          Image.asset(
+            'assets/logo.png',
+            width: 36,
+            height: 36,
+            filterQuality: FilterQuality.medium,
+            semanticLabel: 'lexical-editor logo',
           ),
           const SizedBox(width: 12),
           Flexible(
@@ -80,13 +79,13 @@ class BrandAppBar extends StatelessWidget implements PreferredSizeWidget {
                 ),
                 if (wide)
                   Text(
-                    'Lexical, ported to Dart and Flutter',
+                    'Rich-text editing for Dart and Flutter',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       fontSize: 12,
                       height: 1.3,
-                      color: Colors.white.withValues(alpha: 0.66),
+                      color: Color(0xFFA8A6B3),
                     ),
                   ),
               ],
@@ -117,7 +116,7 @@ class _CompatBadge extends StatelessWidget {
       border: Border.all(color: BrandAppBar.accent.withValues(alpha: 0.42)),
     ),
     child: const Text(
-      'compatible with Lexical 0.48',
+      'compatible with Lexical 0.54',
       style: TextStyle(
         fontSize: 11,
         fontFamily: 'monospace',
@@ -127,19 +126,20 @@ class _CompatBadge extends StatelessWidget {
   );
 }
 
-/// The banner's colour strip, three pixels of it.
+/// The banner's honey light, three pixels of it.
 class _Hairline extends StatelessWidget {
   const _Hairline();
 
   @override
   Widget build(BuildContext context) => const SizedBox(
     height: 3,
-    child: Row(
-      children: [
-        Expanded(flex: 4, child: ColoredBox(color: Color(0xFF4DA3FF))),
-        Expanded(flex: 3, child: ColoredBox(color: Color(0xFF9B7DF7))),
-        Expanded(flex: 3, child: ColoredBox(color: Color(0xFF4ED6A0))),
-      ],
+    child: DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          colors: [Color(0x00D9A032), BrandAppBar.accent, Color(0x00D9A032)],
+          stops: [0, 0.6, 1],
+        ),
+      ),
     ),
   );
 }
