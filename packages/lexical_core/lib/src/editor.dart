@@ -495,8 +495,25 @@ final class LexicalEditor {
       return;
     }
     final map = pending.nodeMap;
-    if (map.containsKey(selection.anchor.key) &&
-        map.containsKey(selection.focus.key)) {
+    final anchorNode = map[selection.anchor.key];
+    final focusNode = map[selection.focus.key];
+    if (anchorNode != null && focusNode != null) {
+      // A text node shrunk by code that did not move the selection (a
+      // setTextContent, a spliceText) leaves a point past its end. Committed,
+      // it is an offset the node does not have, and the next edit at the
+      // caret works from it.
+      for (final (point, node) in [
+        (selection.anchor, anchorNode),
+        (selection.focus, focusNode),
+      ]) {
+        if (point.type != PointType.text || node is! TextNode) continue;
+        final size = node.textInternal.length;
+        if (point.offset > size) {
+          point.set(point.key, size, PointType.text);
+        } else if (point.offset < 0) {
+          point.set(point.key, 0, PointType.text);
+        }
+      }
       return;
     }
     throw const LexicalStateError(

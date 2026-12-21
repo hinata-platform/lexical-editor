@@ -926,4 +926,61 @@ void main() {
       expect(exported, ['reading', 'reading']);
     });
   });
+
+  // Upstream: facebook/lexical#9793
+  group('a text node shrunk under the selection', () {
+    LexicalEditor setUp() {
+      final editor = LexicalEditor();
+      registerRichText(editor);
+      editor.update(() {
+        final a = $createTextNode('ab')..toggleFormat(TextFormat.bold);
+        final t = $createTextNode('cde');
+        $getRoot()
+          ..clear()
+          ..append($createParagraphNode()..appendAll([a, t]));
+        final selection = t.select(3, 3);
+        selection.anchor.set(a.key, 1, PointType.text);
+      }, discrete: true);
+      return editor;
+    }
+
+    TextNode first() => $getRoot().getFirstDescendant()! as TextNode;
+    TextNode last() => $getRoot().getLastDescendant()! as TextNode;
+
+    final shrinks = <String, void Function()>{
+      'setTextContent': () => last().setTextContent('a'),
+      'spliceText': () => last().spliceText(1, 2, ''),
+    };
+
+    for (final MapEntry(key: name, value: shrink) in shrinks.entries) {
+      test('$name: the committed selection stays inside the node', () {
+        final editor = setUp()..update(shrink, discrete: true);
+        editor.editorState.read(() {
+          final selection = $getSelection()! as RangeSelection;
+          expect(selection.anchor.key, first().key);
+          expect(selection.anchor.offset, 1);
+          expect(selection.focus.key, last().key);
+          expect(selection.focus.offset, last().getTextContentSize());
+        });
+      });
+
+      test('$name: a later splitText on the node does not throw', () {
+        final editor = setUp()..update(shrink, discrete: true);
+        final text = editor.read(() => $getRoot().getTextContent());
+        editor.update(() => first().splitText([1]), discrete: true);
+        expect(editor.read(() => $getRoot().getTextContent()), text);
+      });
+    }
+
+    test('control: an in-bounds selection and the same splitText', () {
+      final editor = setUp()
+        ..update(() {
+          final selection = last().select(1, 1);
+          selection.anchor.set(first().key, 1, PointType.text);
+        }, discrete: true)
+        ..update(() => last().spliceText(1, 2, ''), discrete: true)
+        ..update(() => first().splitText([1]), discrete: true);
+      expect(editor.read(() => $getRoot().getTextContent()), 'abc');
+    });
+  });
 }
