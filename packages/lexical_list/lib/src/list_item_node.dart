@@ -93,9 +93,7 @@ class ListItemNode extends ElementNode {
     if (following.isNotEmpty) {
       // The items below stay a list of their own rather than being dragged
       // into the paragraph.
-      list.insertAfter(
-        $createListNode(list.listType, list.start)..appendAll(following),
-      );
+      list.insertAfter($copyListNode(list)..appendAll(following));
     }
     list.insertAfter(paragraph);
     remove();

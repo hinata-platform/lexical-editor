@@ -87,8 +87,7 @@ bool _endListOnEmptyItem() {
   } else {
     // Splitting the list keeps the items below it in a list of their own,
     // rather than dropping them into the paragraph.
-    final tail = $createListNode(list.listType, list.start)
-      ..appendAll(following);
+    final tail = $copyListNode(list)..appendAll(following);
     list
       ..insertAfter(tail)
       ..insertAfter(paragraph);

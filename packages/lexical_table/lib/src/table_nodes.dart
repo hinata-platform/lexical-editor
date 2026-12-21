@@ -26,9 +26,12 @@ abstract final class TableCellHeaderState {
 /// A table.
 class TableNode extends ElementNode {
   /// Creates an empty table.
-  TableNode([List<int>? colWidths]) : _colWidths = colWidths;
+  TableNode([List<num>? colWidths]) : _colWidths = colWidths;
 
-  List<int>? _colWidths;
+  List<num>? _colWidths;
+  bool _rowStriping = false;
+  num _frozenColumnCount = 0;
+  num _frozenRowCount = 0;
 
   @override
   String get type => 'table';
@@ -44,17 +47,44 @@ class TableNode extends ElementNode {
   void afterCloneFrom(covariant TableNode prev) {
     super.afterCloneFrom(prev);
     _colWidths = prev._colWidths == null ? null : [...prev._colWidths!];
+    _rowStriping = prev._rowStriping;
+    _frozenColumnCount = prev._frozenColumnCount;
+    _frozenRowCount = prev._frozenRowCount;
   }
 
   /// Explicit column widths, or `null` when the table sizes itself.
-  List<int>? get colWidths {
+  ///
+  /// `num`, not `int`: Lexical web writes the widths a column resize measured,
+  /// and those are fractional more often than not.
+  List<num>? get colWidths {
     final widths = getLatest<TableNode>()._colWidths;
     return widths == null ? null : List.unmodifiable(widths);
   }
 
   /// Sets explicit column widths.
-  TableNode setColWidths(List<int>? value) =>
+  TableNode setColWidths(List<num>? value) =>
       getWritable<TableNode>().._colWidths = value == null ? null : [...value];
+
+  /// Whether alternate rows are shaded.
+  bool get rowStriping => getLatest<TableNode>()._rowStriping;
+
+  /// Turns row striping on or off.
+  TableNode setRowStriping(bool value) =>
+      getWritable<TableNode>().._rowStriping = value;
+
+  /// How many leading columns stay in place while the table scrolls sideways.
+  num get frozenColumnCount => getLatest<TableNode>()._frozenColumnCount;
+
+  /// Sets how many leading columns are frozen.
+  TableNode setFrozenColumnCount(num value) =>
+      getWritable<TableNode>().._frozenColumnCount = value;
+
+  /// How many leading rows stay in place while the table scrolls.
+  num get frozenRowCount => getLatest<TableNode>()._frozenRowCount;
+
+  /// Sets how many leading rows are frozen.
+  TableNode setFrozenRowCount(num value) =>
+      getWritable<TableNode>().._frozenRowCount = value;
 
   @override
   Map<String, Object?> exportJson() {
@@ -63,16 +93,28 @@ class TableNode extends ElementNode {
     // asymmetry with link.title is upstream's, and it has to be matched
     // field by field rather than by a general rule.
     if (_colWidths != null) json['colWidths'] = [..._colWidths!];
+    // Upstream writes these only when they are on (`value || undefined`), so
+    // a table without striping or frozen bands carries none of them.
+    if (_frozenColumnCount != 0) json['frozenColumnCount'] = _frozenColumnCount;
+    if (_frozenRowCount != 0) json['frozenRowCount'] = _frozenRowCount;
+    if (_rowStriping) json['rowStriping'] = true;
     return json;
   }
 
   @override
   void updateFromJson(Map<String, Object?> json) {
     super.updateFromJson(json);
+    // Kept as given, fractions included: a width written as 415.35 has to be
+    // written back as 415.35, or a round trip through Flutter moves columns.
     final widths = json['colWidths'];
     _colWidths = widths is List
-        ? widths.whereType<int>().toList(growable: false)
+        ? widths.whereType<num>().toList(growable: false)
         : null;
+    _rowStriping = json['rowStriping'] == true;
+    final frozenColumns = json['frozenColumnCount'];
+    _frozenColumnCount = frozenColumns is num ? frozenColumns : 0;
+    final frozenRows = json['frozenRowCount'];
+    _frozenRowCount = frozenRows is num ? frozenRows : 0;
   }
 }
 
@@ -81,7 +123,7 @@ class TableRowNode extends ElementNode {
   /// Creates a row of optional [height].
   TableRowNode([this._height]);
 
-  int? _height;
+  num? _height;
 
   @override
   String get type => 'tablerow';
@@ -95,11 +137,12 @@ class TableRowNode extends ElementNode {
     _height = prev._height;
   }
 
-  /// The explicit row height, or `null`.
-  int? get height => getLatest<TableRowNode>()._height;
+  /// The explicit row height, or `null`. Fractional when Lexical web
+  /// measured it so.
+  num? get height => getLatest<TableRowNode>()._height;
 
   /// Sets the explicit row height.
-  TableRowNode setHeight(int? value) =>
+  TableRowNode setHeight(num? value) =>
       getWritable<TableRowNode>().._height = value;
 
   @override
@@ -113,7 +156,7 @@ class TableRowNode extends ElementNode {
   void updateFromJson(Map<String, Object?> json) {
     super.updateFromJson(json);
     final height = json['height'];
-    _height = height is int ? height : null;
+    _height = height is num ? height : null;
   }
 }
 
@@ -138,6 +181,8 @@ class TableCellNode extends ElementNode {
   int _colSpan;
   int _rowSpan;
   String? _backgroundColor;
+  num? _width;
+  String? _verticalAlign;
 
   @override
   String get type => 'tablecell';
@@ -160,6 +205,8 @@ class TableCellNode extends ElementNode {
     _colSpan = prev._colSpan;
     _rowSpan = prev._rowSpan;
     _backgroundColor = prev._backgroundColor;
+    _width = prev._width;
+    _verticalAlign = prev._verticalAlign;
   }
 
   /// The header roles this cell plays. See [TableCellHeaderState].
@@ -173,6 +220,13 @@ class TableCellNode extends ElementNode {
 
   /// The raw background colour string, or `null`.
   String? get backgroundColor => getLatest<TableCellNode>()._backgroundColor;
+
+  /// The explicit width Lexical web measured for this cell, or `null`.
+  num? get width => getLatest<TableCellNode>()._width;
+
+  /// How the cell's content sits vertically: `middle`, `bottom`, or `null`
+  /// for the default, top.
+  String? get verticalAlign => getLatest<TableCellNode>()._verticalAlign;
 
   /// Whether this cell heads its row.
   bool get isRowHeader =>
@@ -199,6 +253,18 @@ class TableCellNode extends ElementNode {
   TableCellNode setBackgroundColor(String? value) =>
       getWritable<TableCellNode>().._backgroundColor = value;
 
+  /// Sets the explicit width, or clears it with `null`.
+  TableCellNode setWidth(num? value) =>
+      getWritable<TableCellNode>().._width = value;
+
+  /// Sets the vertical alignment. Only `middle` and `bottom` are values
+  /// upstream knows; anything else, `null` included, means the default.
+  TableCellNode setVerticalAlign(String? value) =>
+      getWritable<TableCellNode>().._verticalAlign = _validVerticalAlign(value);
+
+  static String? _validVerticalAlign(Object? value) =>
+      value == 'middle' || value == 'bottom' ? value! as String : null;
+
   @override
   Map<String, Object?> exportJson() => {
     ...super.exportJson(),
@@ -207,6 +273,9 @@ class TableCellNode extends ElementNode {
     'colSpan': _colSpan,
     'headerState': _headerState,
     'rowSpan': _rowSpan,
+    // Both omitted when unset, the way upstream writes them.
+    if (_verticalAlign != null) 'verticalAlign': _verticalAlign,
+    if (_width != null) 'width': _width,
   };
 
   @override
@@ -220,6 +289,10 @@ class TableCellNode extends ElementNode {
     _rowSpan = rowSpan is int ? rowSpan : 1;
     final backgroundColor = json['backgroundColor'];
     _backgroundColor = backgroundColor is String ? backgroundColor : null;
+    // A width of 0 is not a width, which is how upstream's schema reads it.
+    final width = json['width'];
+    _width = width is num && width != 0 ? width : null;
+    _verticalAlign = _validVerticalAlign(json['verticalAlign']);
   }
 }
 
@@ -227,7 +300,7 @@ class TableCellNode extends ElementNode {
 TableNode $createTableNode() => $applyNodeReplacement(TableNode());
 
 /// Creates a table row, applying any registered node replacement.
-TableRowNode $createTableRowNode([int? height]) =>
+TableRowNode $createTableRowNode([num? height]) =>
     $applyNodeReplacement(TableRowNode(height));
 
 /// Creates a table cell, applying any registered node replacement.
