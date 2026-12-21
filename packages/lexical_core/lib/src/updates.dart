@@ -112,7 +112,7 @@ void $setNodeKey(LexicalNode node, NodeKey? existingKey) {
   } else {
     editor.dirtyLeaves.add(fresh);
   }
-  editor.cloneNotNeeded.add(fresh);
+  editor.cloneNotNeeded[fresh] = node;
   if (editor.dirtyType == DirtyType.none) {
     editor.dirtyType = DirtyType.hasDirtyNodes;
   }
@@ -186,9 +186,11 @@ T $applyNodeReplacement<T extends LexicalNode>(T node) {
 // ---------------------------------------------------------------------------
 
 /// Marks [node] dirty. Never call directly — use `getWritable()`.
+///
+/// [node] must be the latest version from the active editor state.
 @internal
 void internalMarkNodeAsDirty(LexicalNode node) {
-  final latest = node.getLatest<LexicalNode>();
+  final latest = node;
   final editor = $getActiveEditor();
   final state = $getActiveEditorState();
   final parent = latest.parentKey;

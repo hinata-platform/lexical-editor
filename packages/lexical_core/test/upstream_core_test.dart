@@ -778,4 +778,46 @@ void main() {
       }, discrete: true);
     });
   });
+
+  // Upstream: facebook/lexical#9169
+  group('writable nodes cached during an update', () {
+    test('every write in one update reaches the same clone, and the '
+        'committed version stays untouched', () {
+      final editor = LexicalEditor();
+      final stale = _seedStaleTextNode(editor);
+      final committed = editor.editorState;
+      editor.update(() {
+        final first = stale.getWritable<TextNode>();
+        final second = stale.getWritable<TextNode>();
+        expect(identical(first, second), isTrue);
+        expect(identical(first, stale), isFalse);
+        expect(identical($getNodeByKey(stale.key), first), isTrue);
+        first.setTextContent('b');
+        expect(stale.getTextContent(), 'b');
+      }, discrete: true);
+      expect(committed.read(stale.getTextContent), 'a');
+      expect(editor.read(stale.getTextContent), 'b');
+    });
+
+    test('a node created in the update is its own writable version', () {
+      final editor = LexicalEditor();
+      editor.update(() {
+        final text = $createTextNode('new');
+        expect(identical(text.getWritable<TextNode>(), text), isTrue);
+        $getRoot().append($createParagraphNode()..append(text));
+      }, discrete: true);
+    });
+
+    test('asking for the wrong type still fails', () {
+      final editor = LexicalEditor();
+      final stale = _seedStaleTextNode(editor);
+      editor.update(() {
+        stale.getWritable<TextNode>();
+        expect(
+          stale.getWritable<ElementNode>,
+          throwsA(isA<LexicalStateError>()),
+        );
+      }, discrete: true);
+    });
+  });
 }

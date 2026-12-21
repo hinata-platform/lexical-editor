@@ -16,6 +16,7 @@ import 'editor_state.dart';
 import 'keys.dart';
 import 'nodes/element_node.dart';
 import 'nodes/lexical_node.dart';
+import 'updates.dart';
 
 /// Drops nodes that became unreachable from the root during this update.
 ///
@@ -62,8 +63,11 @@ void garbageCollectDetachedNodes(
     toDelete.add(key);
   }
 
+  // The writable-node cache must not hand a collected node back.
+  final writableCache = $getActiveEditor().cloneNotNeeded;
   for (final key in toDelete) {
     map.remove(key);
+    writableCache.remove(key);
   }
 }
 

@@ -164,7 +164,7 @@ final class LexicalEditor {
 
   /// Keys already cloned into the pending state during this update.
   @internal
-  Set<NodeKey> cloneNotNeeded = <NodeKey>{};
+  Map<NodeKey, LexicalNode> cloneNotNeeded = <NodeKey, LexicalNode>{};
 
   /// How much changed in the current update.
   @internal
@@ -560,7 +560,7 @@ final class LexicalEditor {
   void _resetDirtyState() {
     dirtyLeaves = <NodeKey>{};
     dirtyElements = <NodeKey, bool>{};
-    cloneNotNeeded = <NodeKey>{};
+    cloneNotNeeded = <NodeKey, LexicalNode>{};
     dirtyType = DirtyType.none;
     updateTags = <String>{};
   }

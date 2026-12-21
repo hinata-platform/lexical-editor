@@ -48,7 +48,7 @@ EditorState importEditorState(LexicalEditor editor, Map<String, Object?> json) {
   editor
     ..dirtyLeaves = <NodeKey>{}
     ..dirtyElements = <NodeKey, bool>{}
-    ..cloneNotNeeded = <NodeKey>{}
+    ..cloneNotNeeded = <NodeKey, LexicalNode>{}
     ..dirtyType = DirtyType.none;
   try {
     runInUpdateContext(editor, state, () {
@@ -156,6 +156,7 @@ LexicalNode _createNode(
   final node = $applyNodeReplacement(instantiated);
   if (!identical(node, instantiated)) {
     $getActiveEditorState().nodeMapInternal.remove(instantiated.key);
+    editor.cloneNotNeeded.remove(instantiated.key);
   }
   node.updateFromJson(json);
   if (node is TextNode) {

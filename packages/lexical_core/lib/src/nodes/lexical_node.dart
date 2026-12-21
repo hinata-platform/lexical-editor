@@ -115,16 +115,24 @@ abstract class LexicalNode {
   T getWritable<T extends LexicalNode>() {
     errorOnReadOnly();
     final editor = $getActiveEditor();
-    final state = $getActiveEditorState();
-    final latest = getLatest<T>();
-    if (editor.cloneNotNeeded.contains(_key)) {
-      internalMarkNodeAsDirty(latest);
-      return latest;
+    // A node already writable in this update is the node map's entry for
+    // its key; the cache hands it back without resolving it again.
+    final writable = editor.cloneNotNeeded[_key];
+    if (writable != null) {
+      if (writable is! T) {
+        throw LexicalStateError(
+          'Node $_key resolved to ${writable.runtimeType}, expected $T. This '
+          'usually means clone() returned the wrong subclass.',
+        );
+      }
+      internalMarkNodeAsDirty(writable);
+      return writable;
     }
+    final latest = getLatest<T>();
     final mutable = $cloneWithProperties<T>(latest);
-    editor.cloneNotNeeded.add(_key);
+    editor.cloneNotNeeded[_key] = mutable;
+    $getActiveEditorState().nodeMapInternal[_key] = mutable;
     internalMarkNodeAsDirty(mutable);
-    state.nodeMapInternal[_key] = mutable;
     return mutable;
   }
 
