@@ -734,4 +734,48 @@ void main() {
       expect(editor.editorState.nodeMap.keys, [NodeKey.root]);
     });
   });
+
+  // Upstream: facebook/lexical#9108. The index of a removed node is now only
+  // computed when a selection point needs it; these pin down the points that
+  // do.
+  group('removing the node a selection point sits on', () {
+    test('moves the point to the parent at the node\'s index when no text '
+        'neighbour can take it', () {
+      final editor = LexicalEditor();
+      editor.update(() {
+        final text = $createTextNode('x');
+        $getRoot().append(
+          $createParagraphNode()..appendAll([
+            $createLineBreakNode(),
+            $createLineBreakNode(),
+            text,
+            $createLineBreakNode(),
+          ]),
+        );
+        text.select(1, 1);
+        text.remove();
+        final selection = $getSelection()! as RangeSelection;
+        expect(selection.anchor.key, $getRoot().getFirstChild()!.key);
+        expect(selection.anchor.type, PointType.element);
+        expect(selection.anchor.offset, 2);
+        expect(selection.focus.offset, 2);
+      }, discrete: true);
+    });
+
+    test('moves the point into a text neighbour', () {
+      final editor = LexicalEditor();
+      editor.update(() {
+        final before = $createTextNode('ab')
+          ..setDetail(TextDetail.unmergeable.bit);
+        final text = $createTextNode('x');
+        $getRoot().append($createParagraphNode()..appendAll([before, text]));
+        text.select(0, 1);
+        text.remove();
+        final selection = $getSelection()! as RangeSelection;
+        expect(selection.anchor.key, before.key);
+        expect(selection.anchor.offset, 2);
+        expect(selection.focus.key, before.key);
+      }, discrete: true);
+    });
+  });
 }
