@@ -150,6 +150,28 @@ class _TestElementNode extends ElementNode {
   _TestElementNode clone() => _TestElementNode();
 }
 
+/// A text node whose export and text read the active editor, as a node
+/// that looks up editor configuration does.
+class _EditorReadingTextNode extends TextNode {
+  _EditorReadingTextNode([super.text]);
+
+  @override
+  String get type => 'editor-reading-text';
+
+  @override
+  _EditorReadingTextNode clone() => _EditorReadingTextNode(textInternal);
+
+  @override
+  String getTextContent() =>
+      '${$getActiveEditor().config.namespace}:${super.getTextContent()}';
+
+  @override
+  Map<String, Object?> exportJson() => {
+    ...super.exportJson(),
+    'text': $getActiveEditor().config.namespace,
+  };
+}
+
 void main() {
   group('ElementNode.splice', () {
     // Upstream: facebook/lexical#8916
@@ -654,7 +676,8 @@ void main() {
     };
 
     Object? exportedState(LexicalEditor editor) =>
-        ((editor.toJson()['root']! as Map)['children']! as List).first[r'$'];
+        (((editor.toJson()['root']! as Map)['children']! as List).first
+            as Map)[r'$'];
 
     test('a value that is set is the only copy of the key', () {
       final editor = LexicalEditor();
@@ -818,6 +841,89 @@ void main() {
           throwsA(isA<LexicalStateError>()),
         );
       }, discrete: true);
+    });
+  });
+
+  // Upstream: facebook/lexical#9941
+  group('reading and exporting with the editor active', () {
+    LexicalEditor readingEditor() {
+      final editor = LexicalEditor(
+        config: const EditorConfig(namespace: 'reading'),
+        nodes: [
+          NodeSpec<_EditorReadingTextNode>(
+            type: 'editor-reading-text',
+            create: _EditorReadingTextNode.new,
+          ),
+        ],
+      );
+      editor.update(() {
+        $getRoot()
+          ..clear()
+          ..append($createParagraphNode()..append(_EditorReadingTextNode('a')));
+      }, discrete: true);
+      return editor;
+    }
+
+    Object? exportedText(Map<String, Object?> json) {
+      final root = json['root']! as Map;
+      final paragraph = (root['children']! as List).first as Map;
+      return ((paragraph['children']! as List).first as Map)['text'];
+    }
+
+    test('text content listeners have the active editor', () {
+      final editor = LexicalEditor(
+        config: const EditorConfig(namespace: 'reading'),
+        nodes: [
+          NodeSpec<_EditorReadingTextNode>(
+            type: 'editor-reading-text',
+            create: _EditorReadingTextNode.new,
+          ),
+        ],
+      );
+      final seen = <String>[];
+      editor
+        ..registerTextContentListener(seen.add)
+        ..update(() {
+          $getRoot().append(
+            $createParagraphNode()..append(_EditorReadingTextNode('a')),
+          );
+        }, discrete: true);
+      expect(seen, ['reading:a']);
+    });
+
+    test('editor.toJson exports with the editor active', () {
+      final editor = readingEditor();
+      expect(exportedText(editor.toJson()), 'reading');
+    });
+
+    test('EditorState.toJson exports with the editor of the read it is in', () {
+      final editor = readingEditor();
+      final editorState = editor.editorState;
+      editor.update(() => $getRoot().clear(), discrete: true);
+      // A state other than the one read, such as a listener's previous
+      // state read inside editor.read().
+      expect(exportedText(editor.read(editorState.toJson)), 'reading');
+      expect(exportedText(editorState.toJson(editor: editor)), 'reading');
+    });
+
+    test('an update listener can export both states it is given', () {
+      final editor = readingEditor();
+      final exported = <Object?>[];
+      editor
+        ..registerUpdateListener((update) {
+          exported
+            ..add(exportedText(update.editorState.toJson(editor: editor)))
+            ..add(
+              exportedText(update.previousEditorState.toJson(editor: editor)),
+            );
+        })
+        ..update(
+          () => ($getRoot().getFirstChild()! as ElementNode).append(
+            _EditorReadingTextNode('b'),
+          ),
+          discrete: true,
+        );
+      expect(exported, ['reading', 'reading']);
     });
   });
 }

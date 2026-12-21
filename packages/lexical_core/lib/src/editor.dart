@@ -633,8 +633,8 @@ final class LexicalEditor {
     return parseEditorState(decoded);
   }
 
-  /// Serializes the committed document.
-  Map<String, Object?> toJson() => editorState.toJson();
+  /// Serializes the committed document, with this editor active.
+  Map<String, Object?> toJson() => editorState.toJson(editor: this);
 
   /// Serializes the committed document to a JSON string.
   String toJsonString() => jsonEncode(toJson());
