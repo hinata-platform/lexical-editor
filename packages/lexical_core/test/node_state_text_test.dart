@@ -3,7 +3,7 @@ import 'package:test/test.dart';
 
 // Upstream TextNode.splitText calls $cloneNodeState for every part, and
 // $canSimpleTextNodesBeMerged compares state, in 0.48 and 0.54 alike.
-/// The nested node state [key] as written to the wire, read without
+/// The nested node state `note` as written to the wire, read without
 /// allocating a state container on a frozen node.
 Object? _note(LexicalNode node) =>
     (node.exportJson()[r'$'] as Map<String, Object?>?)?['note'];

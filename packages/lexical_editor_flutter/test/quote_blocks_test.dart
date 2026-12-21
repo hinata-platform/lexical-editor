@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lexical_editor_flutter/lexical_editor_flutter.dart';
 
@@ -34,9 +34,11 @@ void main() {
       }),
     );
     await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: LexicalEditorField(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: MediaQuery(
+          data: const MediaQueryData(),
+          child: LexicalEditorField(
             editor: editor,
             baseTextStyle: const TextStyle(fontSize: 16),
             scrollable: false,
