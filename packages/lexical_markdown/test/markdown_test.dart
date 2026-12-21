@@ -170,7 +170,8 @@ void main() {
         ),
         3,
       );
-      expect(_to(editor), '- eins\n  - eins-a\n- zwei');
+      // Four spaces per level, as Lexical 0.54 writes it (meta/lexical#8283).
+      expect(_to(editor), '- eins\n    - eins-a\n- zwei');
     });
 
     test('a nested list is a sibling of the item it sits under', () {
@@ -243,11 +244,14 @@ void main() {
       );
 
       expect(values, [1, 2, 2]);
-      expect(_to(editor), '1. eins\n  1. eins-a\n2. zwei');
+      // Export indents a level by four spaces: two do not nest under `1. `
+      // for a CommonMark reader (meta/lexical#8283). Real Lexical 0.54 writes
+      // exactly this.
+      expect(_to(editor), '1. eins\n    1. eins-a\n2. zwei');
     });
 
     test('three levels round-trip without losing a level', () {
-      const source = '- außen\n  - innen\n    - ganz innen\n- zurück';
+      const source = '- außen\n    - innen\n        - ganz innen\n- zurück';
       expect(_roundTrip(source), source);
     });
   });
@@ -432,6 +436,23 @@ void main() {
         ('kursiver', TextFormat.bold.bit | TextFormat.italic.bit),
         (' Link', TextFormat.bold.bit),
       ]);
+    });
+
+    test('a label that is formatted as a whole keeps its format', () {
+      // Upstream: meta/lexical#9420 round-trips `**a [b](u)**`, which exports
+      // as `**a** [**b**](u)`. Reading that back has to give the bold label
+      // back, or the export is not stable.
+      final editor = _from('[**b**](u)');
+      final runs = editor.read(() {
+        final link =
+            ($getRoot().getFirstChild()! as ElementNode).getFirstChild()!
+                as LinkNode;
+        return link.children
+            .cast<TextNode>()
+            .map((node) => (node.getTextContent(), node.getFormat()))
+            .toList();
+      });
+      expect(runs, [('b', TextFormat.bold.bit)]);
     });
 
     test('a label and a destination resolve their escapes', () {
