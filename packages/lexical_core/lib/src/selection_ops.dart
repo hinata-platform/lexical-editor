@@ -1341,8 +1341,12 @@ LexicalNode? _splitInlineAt(ElementNode block, Point point) {
   }
 
   if (node is ElementNode) {
-    if (node.key == block.key) return node.getChildAtIndex(point.offset - 1);
-    final child = node.getChildAtIndex(point.offset - 1);
+    // Offset 0 is before the first child. Asking for index -1 instead would
+    // count from the end and put the split after the *last* child.
+    final child = point.offset > 0
+        ? node.getChildAtIndex(point.offset - 1)
+        : null;
+    if (node.key == block.key) return child;
     if (child != null) return _liftToBlockChild(block, child);
     return _childOfBlock(block, node).getPreviousSibling();
   }
