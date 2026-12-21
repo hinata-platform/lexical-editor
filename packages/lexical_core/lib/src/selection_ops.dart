@@ -1398,12 +1398,22 @@ extension on RangeSelection {
 
     if (block is RootNode) {
       block.splice(anchor.offset.clamp(0, block.childrenSize), 0, nodes);
+    } else if (!block.isEmpty && $isAtStartOfNode(anchor, block)) {
+      // Nothing of the block lies before the caret, so the content goes above
+      // it and the block stays whole. Splitting would leave an empty block in
+      // front of what was inserted.
+      for (final insert in nodes) {
+        block.insertBefore(insert);
+      }
     } else {
       final tail = _splitBlockContentAt(block, anchor);
-      var previous = block;
+      LexicalNode previous = block;
       for (final insert in nodes) {
+        // Each node goes after the one before it, block decorators included:
+        // stepping only over elements put the trailing text above a divider
+        // inserted mid-paragraph instead of below it.
         previous.insertAfter(insert);
-        if (insert is ElementNode) previous = insert;
+        previous = insert;
       }
       if (tail.isNotEmpty) {
         final trailing = block.insertNewAfter(isAtEnd: false)..appendAll(tail);
