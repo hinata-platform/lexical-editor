@@ -474,7 +474,7 @@ extension RangeSelectionEditing on RangeSelection {
   void deleteCharacter({required bool backwards}) {
     errorOnReadOnly();
     if (!isCollapsed) {
-      removeText();
+      _removeTextWideningWholeDocument();
       return;
     }
     if (_deleteAdjacentDecorator(backwards: backwards)) return;
@@ -506,7 +506,7 @@ extension RangeSelectionEditing on RangeSelection {
   void deleteWord({required bool backwards}) {
     errorOnReadOnly();
     if (!isCollapsed) {
-      removeText();
+      _removeTextWideningWholeDocument();
       return;
     }
     if (_deleteAdjacentDecorator(backwards: backwards)) return;
@@ -524,7 +524,7 @@ extension RangeSelectionEditing on RangeSelection {
   void deleteLine({required bool backwards}) {
     errorOnReadOnly();
     if (!isCollapsed) {
-      removeText();
+      _removeTextWideningWholeDocument();
       return;
     }
     final node = focus.getNode();
@@ -979,7 +979,10 @@ Point _deleteBetween(Point rawStart, Point rawEnd) {
     return caret;
   }
 
-  final caret = _trimNodeStart(start, startNode, startNode);
+  // The far end is kept: when the range starts on the root itself — before a
+  // leading block decorator — the root is the start node, and trimming it
+  // without this would take the block the range ends in as well.
+  final caret = _trimNodeStart(start, startNode, endNode);
   _removeFollowingWithin(startBlock, startNode);
   _trimNodeEnd(end, endNode, endNode);
   _removePrecedingWithin(endBlock, endNode);
@@ -991,9 +994,46 @@ Point _deleteBetween(Point rawStart, Point rawEnd) {
         startBlock.append(child);
       }
       _removeBlockAndEmptyAncestors(endBlock);
+    } else if (startBlock is RootNode &&
+        endBlock.children.every(
+          (child) => child is TextNode && child.getTextContentSize() == 0,
+        )) {
+      // Every character of the block went. Trimming leaves its run behind
+      // with no text in it, which counts as nothing here.
+      return _removeEmptiedFromRoot(endBlock) ?? caret;
     }
   }
   return caret;
+}
+
+/// Removes [block], emptied by a range that began on the root, and every
+/// ancestor that is left empty by it, and returns the caret when the root is
+/// left with nothing.
+///
+/// A block directly under the root stays: an empty paragraph is a valid
+/// document. A container that may be empty stays too when it is the root's
+/// last child. One that may not — a list, a table — goes like any other
+/// emptied ancestor, and the root gets a paragraph to put the caret in,
+/// instead of holding a childless list.
+Point? _removeEmptiedFromRoot(ElementNode block) {
+  var parent = block.getParent();
+  if (parent == null || parent is RootNode) return null;
+  block.remove(preserveEmptyParent: true);
+  while (parent != null && parent is! RootNode && parent.isEmpty) {
+    final grandparent = parent.getParent();
+    if (grandparent is RootNode &&
+        grandparent.childrenSize <= 1 &&
+        parent.canBeEmpty) {
+      break;
+    }
+    parent.remove(preserveEmptyParent: true);
+    parent = grandparent;
+  }
+  final root = $getRoot();
+  if (!root.isEmpty) return null;
+  final paragraph = $createParagraphNode();
+  root.append(paragraph);
+  return Point(paragraph.key, 0, PointType.element);
 }
 
 void _removeStrictlyBetween(LexicalNode start, LexicalNode end) {
@@ -1492,6 +1532,36 @@ LexicalNode _liftToBlockChild(ElementNode block, LexicalNode node) {
 enum _Unit { character, word }
 
 extension on RangeSelection {
+  /// Removes the selected content, taking the blocks themselves when the
+  /// range covers the whole document.
+  ///
+  /// Select all and delete has to leave the document the way a new one
+  /// starts: one empty paragraph. Removing only the text would leave the first
+  /// block behind, emptied but still a heading or a quote, and the next
+  /// character typed would come out in that block's style. Widening the range
+  /// to the root's own children makes it contain the blocks, so no block type
+  /// has to be asked whether it should dissolve. Replacing the text by typing
+  /// over it goes through [RangeSelectionEditing.insertText] instead and keeps
+  /// the block, as upstream does.
+  void _removeTextWideningWholeDocument() {
+    final root = $getRoot();
+    final (start, end) = orderedPoints;
+    if (root.isEmpty ||
+        !$isAtStartOfNode(start, root) ||
+        !$isAtEndOfNode(end, root)) {
+      removeText();
+      return;
+    }
+    anchor.set(root.key, 0, PointType.element);
+    focus.set(root.key, root.childrenSize, PointType.element);
+    removeText();
+    if (root.isEmpty) {
+      final paragraph = $createParagraphNode();
+      root.append(paragraph);
+      _collapseAt(Point(paragraph.key, 0, PointType.element));
+    }
+  }
+
   /// Removes the block decorator the caret is about to run into, if there is
   /// one. See [_adjacentBlockDecorator].
   bool _deleteAdjacentDecorator({required bool backwards}) {
