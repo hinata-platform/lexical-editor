@@ -504,4 +504,101 @@ void main() {
       expect(window.offsets.flatText, 'Zweiter');
     });
   });
+
+  // The web engine edits through a semantics text field once semantics are on
+  // before a page's first text input, and that path sends whole values, never
+  // deltas. A value is turned into the one edit it differs by, so the rest of
+  // the block keeps its formatting.
+  group('a whole value instead of a delta', () {
+    void seedRich(LexicalEditor editor) {
+      editor.update(() {
+        $getRoot()
+          ..clear()
+          ..append(
+            $createParagraphNode()
+              ..append($createTextNode('Hallo '))
+              ..append($createTextNode('Welt')..toggleFormat(TextFormat.bold)),
+          );
+        final first =
+            ($getRoot().getFirstChild()! as ElementNode).getFirstChild()!
+                as TextNode;
+        first.select(6, 6);
+      }, discrete: true);
+    }
+
+    List<(String, bool)> runs(LexicalEditor editor) => editor.read(
+      () => [
+        for (final node
+            in ($getRoot().getFirstChild()! as ElementNode).children)
+          if (node is TextNode)
+            (node.getTextContent(), node.hasFormat(TextFormat.bold)),
+      ],
+    );
+
+    test('types into the block without touching the text around it', () {
+      final editor = _editor();
+      seedRich(editor);
+      final input = _primed(editor);
+      expect(input.lastKnownValue.text, 'Hallo Welt');
+
+      input.updateEditingValue(
+        const TextEditingValue(
+          text: 'Hallo liebe Welt',
+          selection: TextSelection.collapsed(offset: 12),
+        ),
+      );
+
+      expect(runs(editor), [('Hallo liebe ', false), ('Welt', true)]);
+      expect(input.lastKnownValue.text, 'Hallo liebe Welt');
+    });
+
+    test('a repeated letter lands at the caret', () {
+      final editor = _editor();
+      _seed(editor, ['Hallo']);
+      _caret(editor, 0, 3);
+      final input = _primed(editor);
+
+      input.updateEditingValue(
+        const TextEditingValue(
+          text: 'Halllo',
+          selection: TextSelection.collapsed(offset: 4),
+        ),
+      );
+
+      expect(_blocks(editor), ['Halllo']);
+      expect(input.lastKnownValue.selection.baseOffset, 4);
+    });
+
+    test('a deletion removes only what is gone', () {
+      final editor = _editor();
+      seedRich(editor);
+      final input = _primed(editor);
+
+      input.updateEditingValue(
+        const TextEditingValue(
+          text: 'HalloWelt',
+          selection: TextSelection.collapsed(offset: 5),
+        ),
+      );
+
+      expect(runs(editor), [('Hallo', false), ('Welt', true)]);
+    });
+
+    test('an emoji swapped for another is not cut in half', () {
+      final editor = _editor();
+      _seed(editor, ['a😀b']);
+      _caret(editor, 0, 3);
+      final input = _primed(editor);
+
+      // 😀 and 😃 share their first code unit.
+      input.updateEditingValue(
+        const TextEditingValue(
+          text: 'a😃b',
+          selection: TextSelection.collapsed(offset: 3),
+        ),
+      );
+
+      expect(_blocks(editor), ['a😃b']);
+    });
+  });
 }
