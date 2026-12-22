@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.12.2
+
+**Typing works on the web with semantics on.** Once a screen reader, or the
+page's own accessibility switch, turns semantics on before a page's first text
+input, the web engine edits only through the focused semantics node that is a
+text field. The editor did not report itself as one, so it got no input
+element and every key typed into it was lost. `LexicalEditable` is now a
+multiline text field to assistive technology, read-only when the editor is,
+as `EditableText` is.
+
+**Letters typed there arrive.** On that path the engine listens to the field's
+input events but not to `beforeinput`, where every delta starts, so each
+keystroke came through as an empty non-text delta and was dropped. On the web
+with semantics on the input connection now asks for whole values instead, and
+turns each one into the single edit it differs by. Bold, links and mentions
+around the caret are kept, and a letter typed next to the same letter lands
+where it was typed.
+
 ## 1.12.1
 
 * A tap on the right half of a token drawn by a `tokenBuilders` widget — a

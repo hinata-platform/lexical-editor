@@ -1708,96 +1708,112 @@ class LexicalEditableState extends State<LexicalEditable> {
           consumesKey: false,
         ),
       },
-      child: Focus(
-        focusNode: _focusNode,
-        autofocus: widget.autofocus,
-        onKeyEvent: _onKeyEvent,
-        child: hover(
-          NotificationListener<ScrollNotification>(
-            // Handles that stay behind while the text scrolls away are worse
-            // than no handles at all.
-            onNotification: (_) {
-              _overlay?.update();
-              return false;
-            },
-            child: RawGestureDetector(
-              behavior: HitTestBehavior.opaque,
-              gestures: <Type, GestureRecognizerFactory>{
-                // One serial recognizer rather than a tap and a double-tap.
-                //
-                // TapGestureRecognizer does not fire while a
-                // DoubleTapGestureRecognizer is in the arena with it: it has to
-                // wait out the double-tap timeout first, in case a second tap
-                // is coming. Over a whole document that meant *every* tap put
-                // the caret down 300ms after the finger lifted — the editor
-                // felt like it was ignoring taps and then catching up.
-                //
-                // SerialTapGestureRecognizer reports every tap as it happens
-                // and passes the count along, so the first tap places the caret
-                // immediately and the second still selects the word.
-                SerialTapGestureRecognizer:
-                    GestureRecognizerFactoryWithHandlers<
-                      SerialTapGestureRecognizer
-                    >(
-                      SerialTapGestureRecognizer.new,
-                      (instance) => instance
-                        ..onSerialTapDown = _onSerialTapDown
-                        ..onSerialTapUp = _onSerialTapUp,
-                    ),
-                LongPressGestureRecognizer:
-                    GestureRecognizerFactoryWithHandlers<
-                      LongPressGestureRecognizer
-                    >(
-                      LongPressGestureRecognizer.new,
-                      (instance) => instance
-                        ..onLongPressStart = (details) {
-                          requestFocus();
-                          hideToolbar();
-                          _selectWordAt(details.globalPosition);
-                          _rememberDragBase();
-                          if (_wantsHandles) showHandles();
-                        }
-                        ..onLongPressMoveUpdate = (details) {
-                          _extendDragTo(details.globalPosition);
-                        }
-                        ..onLongPressEnd = (_) {
-                          _endDrag();
-                          // Unconditionally, exactly as a right-click does. A
-                          // long press *is* the request for the menu, and the
-                          // menu adapts itself: with a range it offers cut and
-                          // copy, with a bare caret paste and select-all.
-                          // Gating it on there being a range meant a long press
-                          // on an empty field — where there is no word to
-                          // select — produced nothing at all, so there was no
-                          // way to paste into one.
-                          showToolbar();
-                        }
-                        ..onLongPressCancel = _endDrag,
-                    ),
-                // Mouse and trackpad only: a touch drag has to reach the
-                // scrollable, or the document cannot be scrolled at all. Touch
-                // selection goes through long-press-and-drag instead, which is
-                // what every platform does.
-                PanGestureRecognizer:
-                    GestureRecognizerFactoryWithHandlers<PanGestureRecognizer>(
-                      () => PanGestureRecognizer(
-                        supportedDevices: const {
-                          PointerDeviceKind.mouse,
-                          PointerDeviceKind.stylus,
-                          PointerDeviceKind.invertedStylus,
-                        },
-                      ),
-                      (instance) => instance
-                        ..onStart = _onDragStart
-                        ..onUpdate = _onDragUpdate
-                        ..onEnd = _onDragEnd
-                        // A drag the arena takes away mid-way must not leave
-                        // its base behind: the next one would then span from
-                        // wherever this one began.
-                        ..onCancel = _onDragCancel,
-                    ),
+      // A text field to assistive technology, as `EditableText` is. On the web
+      // this is also what typing depends on: once semantics are on before the
+      // page's first text input, the engine edits only through the focused
+      // semantics node that is a text field, using that node's own
+      // <textarea>. Without this node the editor got no element, and every
+      // key typed into it was lost. `Focus` below adds the focused state and
+      // the focus action to the same node.
+      child: Semantics(
+        container: true,
+        textField: true,
+        multiline: true,
+        enabled: true,
+        readOnly: widget.readOnly,
+        child: Focus(
+          focusNode: _focusNode,
+          autofocus: widget.autofocus,
+          onKeyEvent: _onKeyEvent,
+          child: hover(
+            NotificationListener<ScrollNotification>(
+              // Handles that stay behind while the text scrolls away are worse
+              // than no handles at all.
+              onNotification: (_) {
+                _overlay?.update();
+                return false;
               },
-              child: document,
+              child: RawGestureDetector(
+                behavior: HitTestBehavior.opaque,
+                gestures: <Type, GestureRecognizerFactory>{
+                  // One serial recognizer rather than a tap and a double-tap.
+                  //
+                  // TapGestureRecognizer does not fire while a
+                  // DoubleTapGestureRecognizer is in the arena with it: it has
+                  // to wait out the double-tap timeout first, in case a second
+                  // tap is coming. Over a whole document that meant *every* tap
+                  // put the caret down 300ms after the finger lifted — the
+                  // editor felt like it was ignoring taps and then catching up.
+                  //
+                  // SerialTapGestureRecognizer reports every tap as it happens
+                  // and passes the count along, so the first tap places the
+                  // caret immediately and the second still selects the word.
+                  SerialTapGestureRecognizer:
+                      GestureRecognizerFactoryWithHandlers<
+                        SerialTapGestureRecognizer
+                      >(
+                        SerialTapGestureRecognizer.new,
+                        (instance) => instance
+                          ..onSerialTapDown = _onSerialTapDown
+                          ..onSerialTapUp = _onSerialTapUp,
+                      ),
+                  LongPressGestureRecognizer:
+                      GestureRecognizerFactoryWithHandlers<
+                        LongPressGestureRecognizer
+                      >(
+                        LongPressGestureRecognizer.new,
+                        (instance) => instance
+                          ..onLongPressStart = (details) {
+                            requestFocus();
+                            hideToolbar();
+                            _selectWordAt(details.globalPosition);
+                            _rememberDragBase();
+                            if (_wantsHandles) showHandles();
+                          }
+                          ..onLongPressMoveUpdate = (details) {
+                            _extendDragTo(details.globalPosition);
+                          }
+                          ..onLongPressEnd = (_) {
+                            _endDrag();
+                            // Unconditionally, exactly as a right-click does. A
+                            // long press *is* the request for the menu, and the
+                            // menu adapts itself: with a range it offers cut
+                            // and copy, with a bare caret paste and select-all.
+                            // Gating it on there being a range meant a long
+                            // press on an empty field — where there is no word
+                            // to select — produced nothing at all, so there was
+                            // no way to paste into one.
+                            showToolbar();
+                          }
+                          ..onLongPressCancel = _endDrag,
+                      ),
+                  // Mouse and trackpad only: a touch drag has to reach the
+                  // scrollable, or the document cannot be scrolled at all.
+                  // Touch selection goes through long-press-and-drag instead,
+                  // which is what every platform does.
+                  PanGestureRecognizer:
+                      GestureRecognizerFactoryWithHandlers<
+                        PanGestureRecognizer
+                      >(
+                        () => PanGestureRecognizer(
+                          supportedDevices: const {
+                            PointerDeviceKind.mouse,
+                            PointerDeviceKind.stylus,
+                            PointerDeviceKind.invertedStylus,
+                          },
+                        ),
+                        (instance) => instance
+                          ..onStart = _onDragStart
+                          ..onUpdate = _onDragUpdate
+                          ..onEnd = _onDragEnd
+                          // A drag the arena takes away mid-way must not leave
+                          // its base behind: the next one would then span from
+                          // wherever this one began.
+                          ..onCancel = _onDragCancel,
+                      ),
+                },
+                child: document,
+              ),
             ),
           ),
         ),

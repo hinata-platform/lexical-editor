@@ -1,7 +1,10 @@
 /// The platform input-method connection and the delta-to-command mapping.
 library;
 
+import 'dart:math' as math;
+
 import 'package:flutter/foundation.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:lexical_core/lexical_core.dart';
 
@@ -210,8 +213,27 @@ class LexicalInput implements DeltaTextInputClient {
     enableIMEPersonalizedLearning: enableIMEPersonalizedLearning,
     textCapitalization: textCapitalization,
     keyboardAppearance: keyboardAppearance,
-    enableDeltaModel: true,
+    enableDeltaModel: !_semanticsEditing,
   );
+
+  /// Overrides whether the platform edits through the web engine's semantics
+  /// text field. For tests, which run on the VM, where it never does.
+  @visibleForTesting
+  static bool? debugSemanticsEditingOverride;
+
+  /// Whether the web engine edits through its semantics text field.
+  ///
+  /// It does once semantics are on before a page's first text input: it then
+  /// listens to that field's input events but not to its `beforeinput`, which
+  /// is where every delta starts. Each keystroke then arrives as an empty
+  /// non-text delta, the letter is dropped, and the field is reset to the
+  /// value we hold. Whole values still arrive intact, so the delta model is
+  /// left off on the web while semantics are on. Whole values are also right
+  /// when the engine kept its ordinary editing element because semantics came
+  /// on later.
+  static bool get _semanticsEditing =>
+      debugSemanticsEditingOverride ??
+      (kIsWeb && SemanticsBinding.instance.semanticsEnabled);
 
   // -------------------------------------------------------------------
   // Model to platform
@@ -296,26 +318,85 @@ class LexicalInput implements DeltaTextInputClient {
 
   @override
   void updateEditingValue(TextEditingValue value) {
-    // Only reached when the platform ignores enableDeltaModel. Treated as one
-    // wholesale replacement of the window, which is lossy for IME state but
-    // never wrong about the text.
+    // Reached when the platform sends whole values: the web engine does once
+    // it edits through a semantics text field (see [_semanticsEditing]), and
+    // any platform that ignores enableDeltaModel. The value is turned into
+    // the one edit it differs by. Replacing the whole window instead would be
+    // right about the text and wrong about everything else in it: bold, a
+    // link or a mention in the block would be flattened by every keystroke.
     if (readOnly) return;
     if (value.text == _lastKnownValue.text) {
       _applySelection(value.selection);
       _lastKnownValue = value;
       return;
     }
-    _applyDelta(
-      TextEditingDeltaReplacement(
-        oldText: _lastKnownValue.text,
-        replacementText: value.text,
-        replacedRange: TextRange(start: 0, end: _lastKnownValue.text.length),
-        selection: value.selection,
-        composing: value.composing,
-      ),
-    );
+    _applyDelta(_deltaTo(value));
     syncToModel();
   }
+
+  /// The single edit that turns the value we last reported into [value].
+  ///
+  /// The common start never reaches past the old caret, so a letter typed
+  /// next to the same letter lands where it was typed, not at the end of the
+  /// run. Neither end splits a surrogate pair.
+  TextEditingDelta _deltaTo(TextEditingValue value) {
+    final before = _lastKnownValue.text;
+    final after = value.text;
+    final caret = _lastKnownValue.selection.isValid
+        ? _lastKnownValue.selection.start
+        : before.length;
+
+    var start = 0;
+    final maxStart = math.min(caret, math.min(before.length, after.length));
+    while (start < maxStart &&
+        before.codeUnitAt(start) == after.codeUnitAt(start)) {
+      start++;
+    }
+    if (start > 0 && _isHighSurrogate(before.codeUnitAt(start - 1))) start--;
+
+    var beforeEnd = before.length;
+    var afterEnd = after.length;
+    while (beforeEnd > start &&
+        afterEnd > start &&
+        before.codeUnitAt(beforeEnd - 1) == after.codeUnitAt(afterEnd - 1)) {
+      beforeEnd--;
+      afterEnd--;
+    }
+    if (beforeEnd < before.length &&
+        _isLowSurrogate(before.codeUnitAt(beforeEnd))) {
+      beforeEnd++;
+      afterEnd++;
+    }
+
+    final inserted = after.substring(start, afterEnd);
+    if (beforeEnd == start) {
+      return TextEditingDeltaInsertion(
+        oldText: before,
+        textInserted: inserted,
+        insertionOffset: start,
+        selection: value.selection,
+        composing: value.composing,
+      );
+    }
+    if (inserted.isEmpty) {
+      return TextEditingDeltaDeletion(
+        oldText: before,
+        deletedRange: TextRange(start: start, end: beforeEnd),
+        selection: value.selection,
+        composing: value.composing,
+      );
+    }
+    return TextEditingDeltaReplacement(
+      oldText: before,
+      replacementText: inserted,
+      replacedRange: TextRange(start: start, end: beforeEnd),
+      selection: value.selection,
+      composing: value.composing,
+    );
+  }
+
+  static bool _isHighSurrogate(int unit) => unit >= 0xD800 && unit <= 0xDBFF;
+  static bool _isLowSurrogate(int unit) => unit >= 0xDC00 && unit <= 0xDFFF;
 
   /// Applies [deltas] to the model. Exposed so the mapping can be tested
   /// without a platform channel, which is where its bugs actually live.
